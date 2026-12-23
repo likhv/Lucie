@@ -36,6 +36,10 @@ enum Lucide: String {
     case audioLines = "audio-lines"
     case chevronRight = "chevron-right"
     case arrowUp = "arrow-up"
+    case layoutGrid = "layout-grid"
+    case camera
+    case image
+    case paperclip
 }
 
 /// Renders a Lucide icon as a tintable template image. The size scales
@@ -74,7 +78,8 @@ struct ContentView: View {
     ]
     @State private var draft = ""
     @State private var mode: ChatMode = .standard
-    @State private var isAttachmentMenuPresented = false
+    /// Which composer popup is open, if any (attachments or widgets).
+    @State private var activeMenu: ComposerMenu?
     @Namespace private var switcherNamespace
 
     var body: some View {
@@ -97,40 +102,22 @@ struct ContentView: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            // Tapping the conversation closes an open composer popup.
+            // Applied before the composer bar so it never blocks the popup itself.
+            .dismissesComposerMenu($activeMenu)
             .toolbar { toolbarContent }
             .navigationBarTitleDisplayMode(.inline)
             // Composer floats over the scroll content with Liquid Glass.
             .safeAreaBar(edge: .bottom) {
                 Composer(
                     text: $draft,
-                    isAttachmentMenuPresented: $isAttachmentMenuPresented,
-                    onSend: send
+                    activeMenu: $activeMenu,
+                    onSend: send,
+                    onSelectAttachment: selectAttachment,
+                    onSelectWidget: selectWidget
                 )
                 .padding(.horizontal)
                 .padding(.bottom, 8)
-            }
-        }
-        // Covers the whole screen, including the composer, like the Messages "+" menu.
-        .overlay(alignment: .bottomLeading) {
-            if isAttachmentMenuPresented {
-                ZStack(alignment: .bottomLeading) {
-                    // A tap anywhere outside the menu dismisses it.
-                    Color.clear
-                        .contentShape(.rect)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation(.bouncy) { isAttachmentMenuPresented = false }
-                        }
-                        .accessibilityHidden(true)
-
-                    AttachmentMenu(onSelect: selectAttachment)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 34))
-                        // Same insets as the composer, so the menu's bottom-leading
-                        // corner lines up with it and covers the "+" button.
-                        .padding(.horizontal)
-                        .padding(.bottom, 8)
-                        .transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
-                }
             }
         }
     }
@@ -198,8 +185,13 @@ struct ContentView: View {
     }
 
     private func selectAttachment(_ option: AttachmentOption) {
-        withAnimation(.bouncy) { isAttachmentMenuPresented = false }
+        withAnimation(.bouncy) { activeMenu = nil }
         // Hook up camera, photo picker, file importer, etc. here.
+    }
+
+    private func selectWidget(_ option: WidgetOption) {
+        withAnimation(.bouncy) { activeMenu = nil }
+        // Insert or launch the selected widget here.
     }
 }
 
@@ -276,118 +268,6 @@ private struct MessageActions: View {
 
     private func icon(_ lucide: Lucide) -> some View {
         LucideImage(lucide, size: 18, relativeTo: .subheadline)
-    }
-}
-
-// MARK: - Composer
-
-private struct Composer: View {
-    @Binding var text: String
-    @Binding var isAttachmentMenuPresented: Bool
-    var onSend: () -> Void
-
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        inputBar
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
-            .animation(.snappy, value: text.isEmpty)
-    }
-
-    private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            Button {
-                isFocused = false
-                withAnimation(.bouncy) { isAttachmentMenuPresented = true }
-            } label: {
-                Label { Text("Add Attachment") } icon: { LucideImage(.plus, size: 24) }
-            }
-            .labelStyle(.iconOnly)
-            .frame(width: 36, height: 36)
-            .foregroundStyle(.primary)
-
-            TextField("Type a message…", text: $text, axis: .vertical)
-                .lineLimit(1...5)
-                .focused($isFocused)
-                .submitLabel(.send)
-                .onSubmit(onSend)
-                .padding(.vertical, 8)
-
-            if text.isEmpty {
-                Button {} label: {
-                    Label { Text("Voice") } icon: { LucideImage(.audioLines, size: 20) }
-                }
-                .labelStyle(.iconOnly)
-                .frame(width: 36, height: 36)
-                .background(.tint.opacity(0.25), in: .circle)
-            } else {
-                Button(action: onSend) {
-                    Label { Text("Send") } icon: { LucideImage(.arrowUp, size: 20) }
-                }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(.tint, in: .circle)
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-}
-
-// MARK: - Attachment Menu
-
-enum AttachmentOption: String, CaseIterable, Identifiable {
-    case camera
-    case photos
-    case files
-    case location
-
-    var id: Self { self }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .camera: "Camera"
-        case .photos: "Photos"
-        case .files: "Files"
-        case .location: "Location"
-        }
-    }
-}
-
-/// Glass panel that grows out of the composer, similar to the Messages "+" menu.
-private struct AttachmentMenu: View {
-    var onSelect: (AttachmentOption) -> Void
-
-    @ScaledMetric(relativeTo: .title3) private var illustrationSize: CGFloat = 44
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(AttachmentOption.allCases) { option in
-                Button {
-                    onSelect(option)
-                } label: {
-                    HStack(spacing: 20) {
-                        // Placeholder until the custom illustrations are ready.
-                        Circle()
-                            .fill(.quaternary)
-                            .frame(width: illustrationSize, height: illustrationSize)
-                            .accessibilityHidden(true)
-
-                        Text(option.title)
-                            .font(.title3)
-                    }
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 20)
-        .frame(width: 280)
     }
 }
 

@@ -1,0 +1,348 @@
+import SwiftUI
+
+/// The popups the composer can show above its input bar.
+enum ComposerMenu {
+    case attachments
+    case widgets
+}
+
+/// The message input bar: attachments "+", text field, widgets and voice/send.
+/// Owns the attachment and widget popups, which float just above the bar.
+struct Composer: View {
+    @Binding var text: String
+    @Binding var activeMenu: ComposerMenu?
+    var onSend: () -> Void
+    var onSelectAttachment: (AttachmentOption) -> Void = { _ in }
+    var onSelectWidget: (WidgetOption) -> Void = { _ in }
+
+    @FocusState private var isFocused: Bool
+    /// True once the placeholder has been tapped and the real text field is shown.
+    @State private var isEditing = false
+    /// Fades the text field in after it's inserted.
+    @State private var isFieldVisible = false
+    /// Height of the button row (the bar's height when collapsed, minus padding).
+    @State private var rowHeight: CGFloat = 36
+
+    /// Popups sit at a fixed height relative to their buttons, 12pt above where the
+    /// collapsed bar's top edge would be — they don't move up when the field expands.
+    private var popupLift: CGFloat { rowHeight + Self.barVerticalPadding * 2 + 12 }
+    private static let barVerticalPadding: CGFloat = 6
+
+    var body: some View {
+        inputBar
+            // Not `.interactive()`: its press wobble fought the resize animation.
+            .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            .animation(.snappy, value: text.isEmpty)
+            // Popups are drawn outside the bar's bounds so they don't change its height.
+            // Attachments grow from the "+" (leading); widgets from the grid button (trailing).
+            .overlay(alignment: .bottomLeading) {
+                if activeMenu == .attachments {
+                    PopupMenu(items: AttachmentOption.allCases, onSelect: onSelectAttachment) { option in
+                        LucideImage(option.icon, size: 22)
+                    } title: { $0.title }
+                    .popupPresentation(anchor: .bottomLeading, liftedBy: popupLift)
+                    .offset(x: -16)
+                }
+                  
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if activeMenu == .widgets {
+                    PopupMenu(items: WidgetOption.allCases, onSelect: onSelectWidget) { _ in
+                        // Placeholder until the custom illustrations are ready.
+                        Circle()
+                            .fill(.quaternary)
+                            .frame(width: 28, height: 28)
+                    } title: { $0.title }
+                    .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift)
+                    .offset(x: 16)
+                }
+            }
+            .padding(.horizontal, 24)
+    }
+
+    /// Expanded while editing or while there's a draft: field on top, buttons below.
+    private var isExpanded: Bool { isEditing || !text.isEmpty }
+
+    private var inputBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if isExpanded {
+                TextField("Type a message…", text: $text, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($isFocused)
+                    .submitLabel(.send)
+                    .onSubmit(onSend)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Layout switches instantly (nothing slides); only the field fades in.
+                    .opacity(isFieldVisible ? 1 : 0)
+                    .onAppear {
+                        // The field only exists once activated, so focus it as it
+                        // appears to bring up the keyboard. Start fully transparent…
+                        isFocused = true
+                        isFieldVisible = false
+                    }
+                    .task {
+                        // …and fade in once it's on screen. `.task` runs after the
+                        // insertion has rendered, so the fade is actually visible.
+                        withAnimation(.easeOut(duration: 0.25)) { isFieldVisible = true }
+                    }
+            }
+
+            buttonRow
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .onChange(of: isFocused) { _, focused in
+            if focused {
+                // Tapping into the field closes any open popup.
+                if activeMenu != nil {
+                    withAnimation(.bouncy) { activeMenu = nil }
+                }
+            } else if text.isEmpty {
+                // Keyboard dismissed with nothing typed: collapse back to one line.
+                collapse()
+            }
+        }
+    }
+
+    /// Collapses in two steps so the text never slides with the shrinking bar:
+    /// first the field fades out in place, then the shape springs back to one line
+    /// (with a little bounce) while the placeholder fades back in.
+    private func collapse() {
+        withAnimation(.easeOut(duration: 0.15)) {
+            isFieldVisible = false
+        } completion: {
+            // The user may have tapped back in or typed during the fade.
+            guard !isFocused, text.isEmpty else {
+                withAnimation(.easeOut(duration: 0.15)) { isFieldVisible = true }
+                return
+            }
+            withAnimation(.bouncy(duration: 0.4, extraBounce: 0.15)) {
+                isEditing = false
+            }
+        }
+    }
+
+    private var buttonRow: some View {
+        HStack(alignment: .center, spacing: 4) {
+            Button {
+                toggle(.attachments)
+            } label: {
+                Label { Text("Add Attachment") } icon: { LucideImage(.plus, size: 24) }
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 36, height: 36)
+            .foregroundStyle(.primary)
+
+            // Always in the row (so nothing around it shifts); hidden once activated.
+            Button {
+                activeMenu = nil
+                isEditing = true
+            } label: {
+                Text("Type a message…")
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .opacity(isExpanded ? 0 : 1)
+            .allowsHitTesting(!isExpanded)
+            .accessibilityHidden(isExpanded)
+
+            Button {
+                toggle(.widgets)
+            } label: {
+                Label { Text("Widgets") } icon: { LucideImage(.layoutGrid, size: 22) }
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 36, height: 36)
+            .foregroundStyle(.primary)
+
+            if text.isEmpty {
+                Button {} label: {
+                    Label { Text("Voice") } icon: { LucideImage(.audioLines, size: 20) }
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Color(.switcherSelectedIcon)) // #8EC2FF
+                .frame(width: 36, height: 36)
+                .background(.tint.opacity(0.25), in: .circle)
+            } else {
+                Button(action: onSend) {
+                    Label { Text("Send") } icon: { LucideImage(.arrowUp, size: 20) }
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Color(.switcherSelectedIcon)) // #8EC2FF
+                .frame(width: 36, height: 36)
+                .background(.tint.opacity(0.25), in: .circle)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Opens the given popup (closing any other), or closes it if it's already open.
+    /// Leaves the text field and keyboard as they are.
+    private func toggle(_ menu: ComposerMenu) {
+        // Extra bounce when the popup springs open.
+        withAnimation(.bouncy(duration: 0.45, extraBounce: 0.1)) {
+            activeMenu = activeMenu == menu ? nil : menu
+        }
+    }
+}
+
+// MARK: - Menu Options
+
+enum AttachmentOption: String, CaseIterable, Identifiable {
+    case camera
+    case photoLibrary
+    case files
+
+    var id: Self { self }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .camera: "Camera"
+        case .photoLibrary: "Photo Library"
+        case .files: "Files"
+        }
+    }
+
+    var icon: Lucide {
+        switch self {
+        case .camera: .camera
+        case .photoLibrary: .image
+        case .files: .paperclip
+        }
+    }
+}
+
+/// Placeholder widgets — replace with the real list.
+enum WidgetOption: String, CaseIterable, Identifiable {
+    case breathing
+    case places
+    case routes
+
+    var id: Self { self }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .breathing: "Breathing"
+        case .places: "Places"
+        case .routes: "Routes"
+        }
+    }
+}
+
+// MARK: - Popup Menu
+
+/// Compact glass menu whose rows appear line by line after the panel springs open.
+private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
+    let items: [Item]
+    var onSelect: (Item) -> Void
+    @ViewBuilder var leading: (Item) -> Leading
+    var title: (Item) -> LocalizedStringKey
+
+    /// Drives the staggered, line-by-line entrance of the rows.
+    @State private var itemsVisible = false
+
+    /// Time for the panel's own spring to mostly finish before rows start.
+    private static var firstRowDelay: Double { 0.16 }
+    /// Gap between consecutive rows.
+    private static var rowStagger: Double { 0.1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                Button {
+                    onSelect(item)
+                } label: {
+                    HStack(spacing: 14) {
+                        leading(item)
+                        Text(title(item))
+                    }
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .opacity(itemsVisible ? 1 : 0)
+                .offset(y: itemsVisible ? 0 : 12)
+                .blur(radius: itemsVisible ? 0 : 4)
+                // Rows wait until the panel has mostly opened, then follow one another.
+                .animation(
+                    .bouncy(duration: 0.4, extraBounce: 0.15)
+                        .delay(Self.firstRowDelay + Double(index) * Self.rowStagger),
+                    value: itemsVisible
+                )
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .frame(width: 210)
+        .onAppear { itemsVisible = true }
+    }
+}
+
+extension View {
+    /// Closes the composer popup when this view is tapped while one is open.
+    /// Apply it to the content *behind* the composer (e.g. the conversation),
+    /// so the layer never sits on top of the popup or the input bar.
+    func dismissesComposerMenu(_ activeMenu: Binding<ComposerMenu?>) -> some View {
+        overlay {
+            if activeMenu.wrappedValue != nil {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        withAnimation(.bouncy) { activeMenu.wrappedValue = nil }
+                    }
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// Glass background, a spring-in transition from `anchor`, and a lift above the bar.
+    func popupPresentation(anchor: UnitPoint, liftedBy lift: CGFloat) -> some View {
+        self
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .transition(.scale(scale: 0.2, anchor: anchor).combined(with: .opacity))
+            .offset(y: -lift)
+    }
+}
+
+// MARK: - Previews
+
+/// Hosts the composer at the bottom of an empty screen, with tap-outside dismissal.
+private struct ComposerPreview: View {
+    @State var text = ""
+    @State var activeMenu: ComposerMenu?
+
+    var body: some View {
+        Color.clear
+            .ignoresSafeArea()
+            .dismissesComposerMenu($activeMenu)
+            .overlay(alignment: .bottom) {
+                Composer(text: $text, activeMenu: $activeMenu, onSend: {})
+                    .padding(.bottom)
+            }
+            .preferredColorScheme(.dark)
+    }
+}
+
+#Preview("Empty") {
+    ComposerPreview()
+}
+
+//#Preview("With Text") {
+//    ComposerPreview(text: "Let’s run a short breathing session before my meeting")
+//}
+//
+//#Preview("Attachments Open") {
+//    ComposerPreview(activeMenu: .attachments)
+//}
+//
+//#Preview("Widgets Open") {
+//    ComposerPreview(activeMenu: .widgets)
+//}
