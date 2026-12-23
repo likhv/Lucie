@@ -53,13 +53,17 @@ struct Composer: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if activeMenu == .widgets {
-                    PopupMenu(items: WidgetOption.allCases, onSelect: { playTapHaptic(); onSelectWidget($0) }) { _ in
+                    PopupMenu(
+                        items: WidgetOption.allCases,
+                        style: .large,
+                        onSelect: { playTapHaptic(); onSelectWidget($0) }
+                    ) { _ in
                         // Placeholder until the custom illustrations are ready.
                         Circle()
                             .fill(.quaternary)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 44, height: 44)
                     } title: { $0.title }
-                    .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift)
+                    .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift, cornerRadius: 34)
                     .offset(x: 16)
                 }
             }
@@ -241,28 +245,58 @@ enum AttachmentOption: String, CaseIterable, Identifiable {
     }
 }
 
-/// Placeholder widgets — replace with the real list.
+/// Widgets offered by the grid button. Illustrations come later; each row shows
+/// a round placeholder until then.
 enum WidgetOption: String, CaseIterable, Identifiable {
+    case mealCheckIn
+    case weightCheckIn
+    case moodCheckIn
+    case todoList
+    case pomodoroTimer
     case breathing
-    case places
-    case routes
+    case waterTracker
+    case habitTracker
 
     var id: Self { self }
 
     var title: LocalizedStringKey {
         switch self {
+        case .mealCheckIn: "Meal Check-in"
+        case .weightCheckIn: "Weight Check-in"
+        case .moodCheckIn: "Mood Check-in"
+        case .todoList: "To-do List"
+        case .pomodoroTimer: "Pomodoro Timer"
         case .breathing: "Breathing"
-        case .places: "Places"
-        case .routes: "Routes"
+        case .waterTracker: "Water Tracker"
+        case .habitTracker: "Habit Tracker"
         }
     }
 }
 
 // MARK: - Popup Menu
 
-/// Compact glass menu whose rows appear line by line after the panel springs open.
+/// Visual size of a popup menu.
+private enum PopupMenuStyle {
+    /// Small icons and body text (attachments).
+    case compact
+    /// Big illustrations, large titles and a scrollable list (widgets).
+    case large
+
+    var width: CGFloat { self == .compact ? 210 : 300 }
+    var rowSpacing: CGFloat { self == .compact ? 14 : 20 }
+    var rowPadding: CGFloat { self == .compact ? 12 : 10 }
+    var horizontalPadding: CGFloat { self == .compact ? 18 : 24 }
+    var verticalPadding: CGFloat { self == .compact ? 6 : 14 }
+    var font: Font { self == .compact ? .body : .title3 }
+    /// Large menus scroll once they exceed this height; the last visible row is
+    /// cut off on purpose, hinting that there's more below.
+    var maxHeight: CGFloat? { self == .compact ? nil : 370 }
+}
+
+/// Glass menu whose rows appear line by line after the panel springs open.
 private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
     let items: [Item]
+    var style: PopupMenuStyle = .compact
     var onSelect: (Item) -> Void
     @ViewBuilder var leading: (Item) -> Leading
     var title: (Item) -> LocalizedStringKey
@@ -276,16 +310,33 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
     private static var rowStagger: Double { 0.1 }
 
     var body: some View {
+        if let maxHeight = style.maxHeight {
+            ScrollView {
+                rows
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: maxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            // Keep scrolled rows inside the panel's rounded corners.
+            .clipShape(.rect(cornerRadius: 34))
+        } else {
+            rows
+        }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element) { index, item in
                 Button {
                     onSelect(item)
                 } label: {
-                    HStack(spacing: 14) {
+                    HStack(spacing: style.rowSpacing) {
                         leading(item)
                         Text(title(item))
+                            .font(style.font)
                     }
-                    .padding(.vertical, 12)
+                    .padding(.vertical, style.rowPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
@@ -301,9 +352,9 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
                 )
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 6)
-        .frame(width: 210)
+        .padding(.horizontal, style.horizontalPadding)
+        .padding(.vertical, style.verticalPadding)
+        .frame(width: style.width)
         .onAppear { itemsVisible = true }
     }
 }
@@ -328,9 +379,9 @@ extension View {
 
 private extension View {
     /// Glass background, a spring-in transition from `anchor`, and a lift above the bar.
-    func popupPresentation(anchor: UnitPoint, liftedBy lift: CGFloat) -> some View {
+    func popupPresentation(anchor: UnitPoint, liftedBy lift: CGFloat, cornerRadius: CGFloat = 24) -> some View {
         self
-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
             .transition(.scale(scale: 0.2, anchor: anchor).combined(with: .opacity))
             .offset(y: -lift)
     }
@@ -367,6 +418,6 @@ private struct ComposerPreview: View {
 //    ComposerPreview(activeMenu: .attachments)
 //}
 //
-//#Preview("Widgets Open") {
-//    ComposerPreview(activeMenu: .widgets)
-//}
+#Preview("Widgets Open") {
+    ComposerPreview(activeMenu: .widgets)
+}
