@@ -130,12 +130,14 @@ struct ContentView: View {
             Button {} label: {
                 Label { Text("Menu") } icon: { LucideImage(.menu) }
             }
+            .hapticTap()
         }
 
         ToolbarItem(placement: .topBarTrailing) {
             Button {} label: {
                 Label { Text("Search") } icon: { LucideImage(.search) }
             }
+            .hapticTap()
         }
 
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -169,6 +171,7 @@ struct ContentView: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        .hapticTap()
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -229,6 +232,7 @@ private struct AssistantMessage: View {
                     .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .hapticTap()
             }
 
             Text(message.text)
@@ -254,6 +258,7 @@ private struct MessageActions: View {
             ShareLink(item: text) {
                 Label { Text("Share") } icon: { icon(.share) }
             }
+            .hapticTap()
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
@@ -264,6 +269,7 @@ private struct MessageActions: View {
         Button(action: action) {
             Label { Text(title) } icon: { icon(lucide) }
         }
+        .hapticTap()
     }
 
     private func icon(_ lucide: Lucide) -> some View {

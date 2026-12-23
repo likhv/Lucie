@@ -22,6 +22,10 @@ struct Composer: View {
     @State private var isFieldVisible = false
     /// Height of the button row (the bar's height when collapsed, minus padding).
     @State private var rowHeight: CGFloat = 36
+    /// Bumped to play a light tap for any button in the composer or its popups.
+    @State private var tapHapticCount = 0
+    /// Bumped to play a slightly firmer tap when a message is sent.
+    @State private var sendHapticCount = 0
 
     /// Popups sit at a fixed height relative to their buttons, 12pt above where the
     /// collapsed bar's top edge would be — they don't move up when the field expands.
@@ -33,11 +37,13 @@ struct Composer: View {
             // Not `.interactive()`: its press wobble fought the resize animation.
             .glassEffect(.regular, in: .rect(cornerRadius: 26))
             .animation(.snappy, value: text.isEmpty)
+            .sensoryFeedback(.impact(weight: .light), trigger: tapHapticCount)
+            .sensoryFeedback(.impact(weight: .medium), trigger: sendHapticCount)
             // Popups are drawn outside the bar's bounds so they don't change its height.
             // Attachments grow from the "+" (leading); widgets from the grid button (trailing).
             .overlay(alignment: .bottomLeading) {
                 if activeMenu == .attachments {
-                    PopupMenu(items: AttachmentOption.allCases, onSelect: onSelectAttachment) { option in
+                    PopupMenu(items: AttachmentOption.allCases, onSelect: { playTapHaptic(); onSelectAttachment($0) }) { option in
                         LucideImage(option.icon, size: 22)
                     } title: { $0.title }
                     .popupPresentation(anchor: .bottomLeading, liftedBy: popupLift)
@@ -47,7 +53,7 @@ struct Composer: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if activeMenu == .widgets {
-                    PopupMenu(items: WidgetOption.allCases, onSelect: onSelectWidget) { _ in
+                    PopupMenu(items: WidgetOption.allCases, onSelect: { playTapHaptic(); onSelectWidget($0) }) { _ in
                         // Placeholder until the custom illustrations are ready.
                         Circle()
                             .fill(.quaternary)
@@ -70,7 +76,8 @@ struct Composer: View {
                     .lineLimit(1...5)
                     .focused($isFocused)
                     .submitLabel(.send)
-                    .onSubmit(onSend)
+                    .onSubmit(sendWithHaptic)
+                    .typingHaptic(for: text)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +114,18 @@ struct Composer: View {
         }
     }
 
+    // MARK: Haptics
+
+    /// Haptics are played from the bar itself (not each button), because some
+    /// buttons — Send, popup rows — disappear the moment they're tapped.
+    private func playTapHaptic() { tapHapticCount += 1 }
+
+    private func sendWithHaptic() {
+        guard !text.isEmpty else { return }
+        sendHapticCount += 1
+        onSend()
+    }
+
     /// Collapses in two steps so the text never slides with the shrinking bar:
     /// first the field fades out in place, then the shape springs back to one line
     /// (with a little bounce) while the placeholder fades back in.
@@ -128,6 +147,7 @@ struct Composer: View {
     private var buttonRow: some View {
         HStack(alignment: .center, spacing: 4) {
             Button {
+                playTapHaptic()
                 toggle(.attachments)
             } label: {
                 Label { Text("Add Attachment") } icon: { LucideImage(.plus, size: 24) }
@@ -138,6 +158,7 @@ struct Composer: View {
 
             // Always in the row (so nothing around it shifts); hidden once activated.
             Button {
+                playTapHaptic()
                 activeMenu = nil
                 isEditing = true
             } label: {
@@ -152,6 +173,7 @@ struct Composer: View {
             .accessibilityHidden(isExpanded)
 
             Button {
+                playTapHaptic()
                 toggle(.widgets)
             } label: {
                 Label { Text("Widgets") } icon: { LucideImage(.layoutGrid, size: 22) }
@@ -161,7 +183,9 @@ struct Composer: View {
             .foregroundStyle(.primary)
 
             if text.isEmpty {
-                Button {} label: {
+                Button {
+                    playTapHaptic()
+                } label: {
                     Label { Text("Voice") } icon: { LucideImage(.audioLines, size: 20) }
                 }
                 .labelStyle(.iconOnly)
@@ -169,7 +193,7 @@ struct Composer: View {
                 .frame(width: 36, height: 36)
                 .background(.tint.opacity(0.25), in: .circle)
             } else {
-                Button(action: onSend) {
+                Button(action: sendWithHaptic) {
                     Label { Text("Send") } icon: { LucideImage(.arrowUp, size: 20) }
                 }
                 .labelStyle(.iconOnly)
