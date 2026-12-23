@@ -40,6 +40,9 @@ enum Lucide: String {
     case camera
     case image
     case paperclip
+    case check
+    case x
+    case ellipsis
 }
 
 /// Renders a Lucide icon as a tintable template image. The size scales
@@ -81,6 +84,8 @@ struct ContentView: View {
     /// Which composer popup is open, if any (attachments or widgets).
     @State private var activeMenu: ComposerMenu?
     @Namespace private var switcherNamespace
+    /// Measured height of the composer (plus its bottom gap), mirrored into the bottom bar.
+    @State private var composerHeight: CGFloat = 60
 
     var body: some View {
         NavigationStack {
@@ -107,8 +112,15 @@ struct ContentView: View {
             .dismissesComposerMenu($activeMenu)
             .toolbar { toolbarContent }
             .navigationBarTitleDisplayMode(.inline)
-            // Composer floats over the scroll content with Liquid Glass.
+            // Reserve the composer's height as a bottom bar, so messages scroll
+            // above it and get the scroll edge effect behind it.
             .safeAreaBar(edge: .bottom) {
+                Color.clear.frame(height: composerHeight)
+            }
+            // The composer itself lives in a full-screen overlay rather than inside
+            // the bar: its popups float above its bounds, and touches outside a
+            // bar's own frame never reach it.
+            .overlay(alignment: .bottom) {
                 Composer(
                     text: $draft,
                     activeMenu: $activeMenu,
@@ -116,8 +128,12 @@ struct ContentView: View {
                     onSelectAttachment: selectAttachment,
                     onSelectWidget: selectWidget
                 )
-                .padding(.horizontal)
                 .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    // Geometry reports the final size at once, so ease the reserved
+                    // space toward it; the chat then glides instead of jumping.
+                    withAnimation(.smooth(duration: 0.45)) { composerHeight = height }
+                }
             }
         }
     }

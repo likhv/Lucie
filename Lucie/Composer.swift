@@ -26,6 +26,8 @@ struct Composer: View {
     @State private var tapHapticCount = 0
     /// Bumped to play a slightly firmer tap when a message is sent.
     @State private var sendHapticCount = 0
+    /// A widget currently shown in place of the message input, if any.
+    @State private var activeWidget: WidgetOption?
 
     /// Popups sit at a fixed height relative to their buttons, 12pt above where the
     /// collapsed bar's top edge would be — they don't move up when the field expands.
@@ -33,13 +35,19 @@ struct Composer: View {
     private static let barVerticalPadding: CGFloat = 6
 
     var body: some View {
-        inputBar
+        content
             // Not `.interactive()`: its press wobble fought the resize animation.
             .glassEffect(.regular, in: .rect(cornerRadius: 26))
             .animation(.snappy, value: text.isEmpty)
             .sensoryFeedback(.impact(weight: .light), trigger: tapHapticCount)
             .sensoryFeedback(.impact(weight: .medium), trigger: sendHapticCount)
+            // Inset more when idle; editing and widgets get the extra width.
+            // The bar eases between the two widths.
+            .padding(.horizontal, isIdle ? 24 : 12)
+            .animation(.smooth(duration: 0.35), value: isIdle)
             // Popups are drawn outside the bar's bounds so they don't change its height.
+            // They're attached outside the bar's padding, so they always sit a fixed
+            // 12pt from the screen edge, whatever width the bar currently has.
             // Attachments grow from the "+" (leading); widgets from the grid button (trailing).
             .overlay(alignment: .bottomLeading) {
                 if activeMenu == .attachments {
@@ -47,16 +55,15 @@ struct Composer: View {
                         LucideImage(option.icon, size: 22)
                     } title: { $0.title }
                     .popupPresentation(anchor: .bottomLeading, liftedBy: popupLift)
-                    .offset(x: -16)
+                    .padding(.leading, Self.popupEdgeInset)
                 }
-                  
             }
             .overlay(alignment: .bottomTrailing) {
                 if activeMenu == .widgets {
                     PopupMenu(
                         items: WidgetOption.allCases,
                         style: .large,
-                        onSelect: { playTapHaptic(); onSelectWidget($0) }
+                        onSelect: selectWidget
                     ) { _ in
                         // Placeholder until the custom illustrations are ready.
                         Circle()
@@ -64,14 +71,62 @@ struct Composer: View {
                             .frame(width: 44, height: 44)
                     } title: { $0.title }
                     .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift, cornerRadius: 34)
-                    .offset(x: 16)
+                    .padding(.trailing, Self.popupEdgeInset)
                 }
             }
-            .padding(.horizontal, 24)
     }
+
+    /// Distance between a popup and the screen edge.
+    private static let popupEdgeInset: CGFloat = 12
 
     /// Expanded while editing or while there's a draft: field on top, buttons below.
     private var isExpanded: Bool { isEditing || !text.isEmpty }
+
+    /// The collapsed, one-line message bar with no widget showing.
+    private var isIdle: Bool { activeWidget == nil && !isExpanded }
+
+    /// The bar's current state: the regular message input, or a widget that
+    /// temporarily takes its place. Both share the same glass shape, which springs
+    /// between their sizes.
+    @ViewBuilder
+    private var content: some View {
+        switch activeWidget {
+        case .todoList:
+            TodoWidget(onClose: closeWidget)
+                .transition(.opacity)
+        case .mealCheckIn:
+            MealCheckInWidget(onClose: closeWidget, onCapture: { _ in closeWidget() })
+                .transition(.opacity)
+        case .weightCheckIn:
+            WeightCheckInWidget(onClose: closeWidget, onCheckIn: { _ in closeWidget() })
+                .transition(.opacity)
+        default:
+            inputBar
+                .transition(.opacity)
+        }
+    }
+
+    /// Spring used when the bar swaps between the input and a widget.
+    private static let widgetSwapAnimation = Animation.bouncy(duration: 0.45, extraBounce: 0.12)
+    /// Widgets that replace the input bar when selected.
+    private static let barWidgets: Set<WidgetOption> = [.todoList, .mealCheckIn, .weightCheckIn]
+
+    private func selectWidget(_ widget: WidgetOption) {
+        playTapHaptic()
+        onSelectWidget(widget)
+        // Only some widgets have their own bar state so far; others just close the menu.
+        guard Self.barWidgets.contains(widget) else { return }
+        isFocused = false
+        withAnimation(Self.widgetSwapAnimation) {
+            activeMenu = nil
+            activeWidget = widget
+        }
+    }
+
+    private func closeWidget() {
+        playTapHaptic()
+        withAnimation(Self.widgetSwapAnimation) { activeWidget = nil }
+    }
 
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -81,6 +136,17 @@ struct Composer: View {
                     .focused($isFocused)
                     .submitLabel(.send)
                     .onSubmit(sendWithHaptic)
+                    // A vertical-axis field inserts a newline on Return instead of
+                    // submitting, so treat a typed newline as "Send".
+                    .onChange(of: text) { old, new in
+                        guard new.count == old.count + 1, new.last == "\n" else { return }
+                        text.removeLast()
+                        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            text = ""
+                        } else {
+                            sendWithHaptic()
+                        }
+                    }
                     .typingHaptic(for: text)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
@@ -128,6 +194,9 @@ struct Composer: View {
         guard !text.isEmpty else { return }
         sendHapticCount += 1
         onSend()
+        // Dismiss the keyboard; once the draft is cleared, the unfocus
+        // collapses the bar back to one line (see `onChange(of: isFocused)`).
+        isFocused = false
     }
 
     /// Collapses in two steps so the text never slides with the shrinking bar:
@@ -178,6 +247,9 @@ struct Composer: View {
 
             Button {
                 playTapHaptic()
+                // Widgets take over the bar, so put the keyboard away. With no draft,
+                // losing focus also collapses the field (see `onChange(of: isFocused)`).
+                isFocused = false
                 toggle(.widgets)
             } label: {
                 Label { Text("Widgets") } icon: { LucideImage(.layoutGrid, size: 22) }
@@ -248,10 +320,10 @@ enum AttachmentOption: String, CaseIterable, Identifiable {
 /// Widgets offered by the grid button. Illustrations come later; each row shows
 /// a round placeholder until then.
 enum WidgetOption: String, CaseIterable, Identifiable {
+    case todoList
     case mealCheckIn
     case weightCheckIn
     case moodCheckIn
-    case todoList
     case pomodoroTimer
     case breathing
     case waterTracker
