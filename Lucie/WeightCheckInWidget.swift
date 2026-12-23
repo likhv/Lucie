@@ -39,13 +39,7 @@ struct WeightCheckInWidget: View {
     // MARK: Header
 
     private var header: some View {
-        Text("Weight")
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .overlay(alignment: .trailing) {
-                WidgetCircleButton(.x, title: "Close Weight Check-in", action: onClose)
-            }
+        WidgetHeader(title: Text("Weight"), closeLabel: "Close Weight Check-in", onClose: onClose)
     }
 
     // MARK: Wheel
@@ -56,9 +50,9 @@ struct WeightCheckInWidget: View {
                 ForEach(Self.values, id: \.self) { value in
                     let isSelected = value == selection
                     Text(value, format: .number.precision(.fractionLength(1)))
-                        .font(.system(.title, design: .rounded, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                        .scaleEffect(isSelected ? 1 : 0.9)
+                        .font(.system(.largeTitle, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .scaleEffect(isSelected ? 1 : 0.92)
                         .frame(maxWidth: .infinity)
                         .frame(height: Self.rowHeight)
                         .animation(.snappy(duration: 0.2), value: isSelected)
@@ -66,10 +60,23 @@ struct WeightCheckInWidget: View {
             }
             .scrollTargetLayout()
         }
-        // The dark capsule stays put; values scroll through it.
+        // Neighbors fade out toward the top and bottom edges of the wheel.
+        .mask {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.42),
+                    .init(color: .black, location: 0.58),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        // The selection plate stays put; values scroll over it.
         .background {
-            Capsule()
-                .fill(.black.opacity(0.8))
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(.widgetSurface)
                 .frame(height: Self.rowHeight)
         }
         // One empty row above and below, so the ends can reach the center.
@@ -95,19 +102,10 @@ struct WeightCheckInWidget: View {
     // MARK: Check-in
 
     private var checkInButton: some View {
-        Button {
+        WidgetPrimaryButton("Check-in") {
             checkInCount += 1
             onCheckIn(selection ?? initialWeight)
-        } label: {
-            Text("Check-in")
-                .font(.headline)
-                .foregroundStyle(Color(.userBubbleText))
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(Color(.userBubble), in: .capsule)
-                .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
     }
 }
 

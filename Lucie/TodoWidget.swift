@@ -7,11 +7,12 @@ struct TodoItem: Identifiable, Hashable {
     var isDone = false
 }
 
-/// The to-do list state of the input bar: a title, checkable tasks, an "Add task"
-/// row and a close button that returns to the regular message bar.
-/// Rendered inside the composer's glass, so it has no background of its own.
+/// The to-do list state of the input bar: a centered title, checkable tasks,
+/// an "Add task" row and a Submit button. Rendered inside the composer's glass,
+/// so it has no background of its own.
 struct TodoWidget: View {
     var onClose: () -> Void
+    var onSubmit: ([TodoItem]) -> Void = { _ in }
 
     @State private var title = "Test assignment"
     @State private var items: [TodoItem] = [
@@ -24,45 +25,31 @@ struct TodoWidget: View {
 
     /// Bumped on every check/uncheck to play a selection haptic.
     @State private var toggleCount = 0
+    /// Bumped on Submit to play a firmer haptic.
+    @State private var submitCount = 0
 
-    private static let checkboxSize: CGFloat = 22
+    private static let checkboxSize: CGFloat = 26
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.bottom, 6)
+        VStack(spacing: 12) {
+            WidgetHeader(title: Text(title), closeLabel: "Close To-do List", onClose: onClose)
 
-            ForEach($items) { $item in
-                taskRow($item)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach($items) { $item in
+                    taskRow($item)
+                }
+                addTaskRow
             }
+            .padding(.horizontal, 10)
 
-            addTaskRow
+            WidgetPrimaryButton("Submit") {
+                submitCount += 1
+                onSubmit(items)
+            }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .padding(.vertical, 10)
+        .padding(10)
         .sensoryFeedback(.selection, trigger: toggleCount)
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-
-            Spacer(minLength: 12)
-
-            Button(action: onClose) {
-                Label { Text("Close To-do List") } icon: { LucideImage(.x, size: 20) }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(.black.opacity(0.8), in: .circle)
-            }
-            .buttonStyle(.plain)
-        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: submitCount)
     }
 
     // MARK: Rows
@@ -72,12 +59,12 @@ struct TodoWidget: View {
             withAnimation(.snappy) { item.wrappedValue.isDone.toggle() }
             toggleCount += 1
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 checkbox(isDone: item.wrappedValue.isDone)
                 Text(item.wrappedValue.title)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -85,24 +72,24 @@ struct TodoWidget: View {
     }
 
     private func checkbox(isDone: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return ZStack {
             if isDone {
                 shape.fill(Color(.userBubble))
-                LucideImage(.check, size: 14)
+                LucideImage(.check, size: 16)
                     .foregroundStyle(Color(.userBubbleText))
                     .transition(.scale.combined(with: .opacity))
             } else {
-                shape.strokeBorder(.secondary, lineWidth: 1.5)
+                shape.strokeBorder(.white.opacity(0.3), lineWidth: 1.5)
             }
         }
         .frame(width: Self.checkboxSize, height: Self.checkboxSize)
     }
 
     private var addTaskRow: some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+        HStack(spacing: 14) {
+            LucideImage(.plus, size: 22)
+                .foregroundStyle(.tertiary)
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
 
             TextField("Add task", text: $newTask)
@@ -111,7 +98,7 @@ struct TodoWidget: View {
                 .onSubmit(addTask)
                 .typingHaptic(for: newTask)
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
     }
 
     private func addTask() {
@@ -129,7 +116,7 @@ struct TodoWidget: View {
 #Preview {
     TodoWidget(onClose: {})
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .preferredColorScheme(.dark)
 }

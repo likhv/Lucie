@@ -32,7 +32,8 @@ struct Composer: View {
     /// Popups sit at a fixed height relative to their buttons, 12pt above where the
     /// collapsed bar's top edge would be — they don't move up when the field expands.
     private var popupLift: CGFloat { rowHeight + Self.barVerticalPadding * 2 + 12 }
-    private static let barVerticalPadding: CGFloat = 6
+    /// Must match the input bar's vertical padding.
+    private static let barVerticalPadding: CGFloat = 10
 
     var body: some View {
         content
@@ -64,11 +65,19 @@ struct Composer: View {
                         items: WidgetOption.allCases,
                         style: .large,
                         onSelect: selectWidget
-                    ) { _ in
-                        // Placeholder until the custom illustrations are ready.
-                        Circle()
-                            .fill(.quaternary)
-                            .frame(width: 44, height: 44)
+                    ) { widget in
+                        Group {
+                            if let illustration = widget.illustration {
+                                Image(illustration)
+                                    .resizable()
+                                    .scaledToFit()
+                            } else {
+                                // Placeholder until the remaining illustrations are ready.
+                                Circle().fill(.quaternary)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .accessibilityHidden(true)
                     } title: { $0.title }
                     .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift, cornerRadius: 34)
                     .padding(.trailing, Self.popupEdgeInset)
@@ -92,7 +101,10 @@ struct Composer: View {
     private var content: some View {
         switch activeWidget {
         case .todoList:
-            TodoWidget(onClose: closeWidget)
+            TodoWidget(onClose: closeWidget, onSubmit: { _ in closeWidget() })
+                .transition(.opacity)
+        case .pomodoroTimer:
+            PomodoroWidget(onClose: closeWidget)
                 .transition(.opacity)
         case .mealCheckIn:
             MealCheckInWidget(onClose: closeWidget, onCapture: { _ in closeWidget() })
@@ -109,7 +121,7 @@ struct Composer: View {
     /// Spring used when the bar swaps between the input and a widget.
     private static let widgetSwapAnimation = Animation.bouncy(duration: 0.45, extraBounce: 0.12)
     /// Widgets that replace the input bar when selected.
-    private static let barWidgets: Set<WidgetOption> = [.todoList, .mealCheckIn, .weightCheckIn]
+    private static let barWidgets: Set<WidgetOption> = [.todoList, .mealCheckIn, .weightCheckIn, .pomodoroTimer]
 
     private func selectWidget(_ widget: WidgetOption) {
         playTapHaptic()
@@ -170,7 +182,7 @@ struct Composer: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 10)
+        .padding(.vertical, Self.barVerticalPadding)
         .onChange(of: isFocused) { _, focused in
             if focused {
                 // Tapping into the field closes any open popup.
@@ -343,6 +355,18 @@ enum WidgetOption: String, CaseIterable, Identifiable {
         case .habitTracker: "Habit Tracker"
         }
     }
+
+    /// Illustration in the widgets menu (Assets › Icons); nil shows a placeholder.
+    var illustration: ImageResource? {
+        switch self {
+        case .todoList: .Icons.check
+        case .mealCheckIn: .Icons.food
+        case .weightCheckIn: .Icons.scales
+        case .pomodoroTimer: .Icons.tomato
+        case .waterTracker: .Icons.water
+        case .moodCheckIn, .breathing, .habitTracker: nil
+        }
+    }
 }
 
 // MARK: - Popup Menu
@@ -427,7 +451,11 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
         .padding(.horizontal, style.horizontalPadding)
         .padding(.vertical, style.verticalPadding)
         .frame(width: style.width)
-        .onAppear { itemsVisible = true }
+        // Start hidden on every presentation, then reveal from `.task`, which runs
+        // after the hidden rows have rendered. Flipping the flag in `onAppear` lands
+        // in the same frame as the insertion, so reopenings had nothing to animate from.
+        .onAppear { itemsVisible = false }
+        .task { itemsVisible = true }
     }
 }
 
