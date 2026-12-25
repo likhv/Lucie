@@ -28,6 +28,8 @@ struct Composer: View {
     @State private var sendHapticCount = 0
     /// A widget currently shown in place of the message input, if any.
     @State private var activeWidget: WidgetOption?
+    /// False until the glass has finished growing in at launch (see `body`).
+    @State private var isContentShown = false
 
     /// Popups sit at a fixed height relative to their buttons, 12pt above where the
     /// collapsed bar's top edge would be — they don't move up when the field expands.
@@ -37,8 +39,21 @@ struct Composer: View {
 
     var body: some View {
         content
+            // At launch the system grows the Liquid Glass in with its own animation,
+            // which SwiftUI's layout (and so the clip below) doesn't follow: the
+            // content sits at full width while the glass is still small. Keep the
+            // content hidden until the glass has settled, then fade it in.
+            .opacity(isContentShown ? 1 : 0)
+            .task {
+                guard !isContentShown else { return }
+                try? await Task.sleep(for: .seconds(0.35))
+                withAnimation(.easeOut(duration: 0.25)) { isContentShown = true }
+            }
             // Not `.interactive()`: its press wobble fought the resize animation.
-            .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            // Clip to the glass shape so content (e.g. during transitions) never
+            // spills past the rounded edges.
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
             .animation(.snappy, value: text.isEmpty)
             .sensoryFeedback(.impact(weight: .light), trigger: tapHapticCount)
             .sensoryFeedback(.impact(weight: .medium), trigger: sendHapticCount)
@@ -66,18 +81,13 @@ struct Composer: View {
                         style: .large,
                         onSelect: selectWidget
                     ) { widget in
-                        Group {
-                            if let illustration = widget.illustration {
-                                Image(illustration)
-                                    .resizable()
-                                    .scaledToFit()
-                            } else {
-                                // Placeholder until the remaining illustrations are ready.
-                                Circle().fill(.quaternary)
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .accessibilityHidden(true)
+                        // Accent-blue pictogram on a faint accent-tinted circle,
+                        // like the voice button.
+                        LucideImage(widget.icon, size: 22)
+                            .foregroundStyle(Color(.switcherSelectedIcon)) // #8EC2FF
+                            .frame(width: 40, height: 40)
+                            .background(Color(.switcherSelectedIcon).opacity(0.15), in: .circle)
+                            .accessibilityHidden(true)
                     } title: { $0.title }
                     .popupPresentation(anchor: .bottomTrailing, liftedBy: popupLift, cornerRadius: 34)
                     .padding(.trailing, Self.popupEdgeInset)
@@ -94,6 +104,16 @@ struct Composer: View {
     /// The collapsed, one-line message bar with no widget showing.
     private var isIdle: Bool { activeWidget == nil && !isExpanded }
 
+    /// Fully rounded (half the collapsed bar's height) when idle, 26pt while
+    /// the text field is expanded, and 32pt when showing a widget.
+    private var cornerRadius: CGFloat {
+        if activeWidget != nil { return Self.widgetCornerRadius }
+        return isIdle ? rowHeight / 2 + Self.barVerticalPadding : 26
+    }
+
+    /// Corner radius of the bar while it shows a widget.
+    static let widgetCornerRadius: CGFloat = 32
+
     /// The bar's current state: the regular message input, or a widget that
     /// temporarily takes its place. Both share the same glass shape, which springs
     /// between their sizes.
@@ -102,32 +122,38 @@ struct Composer: View {
         switch activeWidget {
         case .todoList:
             TodoWidget(onClose: closeWidget, onSubmit: { _ in closeWidget() })
-                .transition(.opacity)
+                .transition(Self.barContentTransition)
         case .pomodoroTimer:
             PomodoroWidget(onClose: closeWidget)
-                .transition(.opacity)
+                .transition(Self.barContentTransition)
         case .mealCheckIn:
             MealCheckInWidget(onClose: closeWidget, onCapture: { _ in closeWidget() })
-                .transition(.opacity)
+                .transition(Self.barContentTransition)
         case .weightCheckIn:
             WeightCheckInWidget(onClose: closeWidget, onCheckIn: { _ in closeWidget() })
-                .transition(.opacity)
-        default:
+                .transition(Self.barContentTransition)
+        case .moodCheckIn:
+            MoodCheckInWidget(onClose: closeWidget, onCheckIn: { _ in closeWidget() })
+                .transition(Self.barContentTransition)
+        case nil:
             inputBar
-                .transition(.opacity)
+                .transition(Self.barContentTransition)
         }
     }
 
     /// Spring used when the bar swaps between the input and a widget.
     private static let widgetSwapAnimation = Animation.bouncy(duration: 0.45, extraBounce: 0.12)
-    /// Widgets that replace the input bar when selected.
-    private static let barWidgets: Set<WidgetOption> = [.todoList, .mealCheckIn, .weightCheckIn, .pomodoroTimer]
-
+    /// Content cross-fade during a swap. The fades carry their own short
+    /// animations so the outgoing content (e.g. the "Type a message…" label)
+    /// is gone quickly instead of riding the bar's spring and lingering on top
+    /// of the incoming widget. The incoming side waits for the outgoing fade.
+    private static let barContentTransition = AnyTransition.asymmetric(
+        insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)),
+        removal: .opacity.animation(.easeOut(duration: 0.1))
+    )
     private func selectWidget(_ widget: WidgetOption) {
         playTapHaptic()
         onSelectWidget(widget)
-        // Only some widgets have their own bar state so far; others just close the menu.
-        guard Self.barWidgets.contains(widget) else { return }
         isFocused = false
         withAnimation(Self.widgetSwapAnimation) {
             activeMenu = nil
@@ -329,42 +355,34 @@ enum AttachmentOption: String, CaseIterable, Identifiable {
     }
 }
 
-/// Widgets offered by the grid button. Illustrations come later; each row shows
-/// a round placeholder until then.
+/// Widgets offered by the grid button.
 enum WidgetOption: String, CaseIterable, Identifiable {
     case todoList
     case mealCheckIn
     case weightCheckIn
     case moodCheckIn
     case pomodoroTimer
-    case breathing
-    case waterTracker
-    case habitTracker
 
     var id: Self { self }
 
     var title: LocalizedStringKey {
         switch self {
-        case .mealCheckIn: "Meal Check-in"
-        case .weightCheckIn: "Weight Check-in"
-        case .moodCheckIn: "Mood Check-in"
-        case .todoList: "To-do List"
-        case .pomodoroTimer: "Pomodoro Timer"
-        case .breathing: "Breathing"
-        case .waterTracker: "Water Tracker"
-        case .habitTracker: "Habit Tracker"
+        case .todoList: "To-do list"
+        case .mealCheckIn: "Meal check-in"
+        case .weightCheckIn: "Weight check-in"
+        case .moodCheckIn: "Mood"
+        case .pomodoroTimer: "Pomodoro"
         }
     }
 
-    /// Illustration in the widgets menu (Assets › Icons); nil shows a placeholder.
-    var illustration: ImageResource? {
+    /// Pictogram shown in the widgets menu.
+    var icon: Lucide {
         switch self {
-        case .todoList: .Icons.check
-        case .mealCheckIn: .Icons.food
-        case .weightCheckIn: .Icons.scales
-        case .pomodoroTimer: .Icons.tomato
-        case .waterTracker: .Icons.water
-        case .moodCheckIn, .breathing, .habitTracker: nil
+        case .todoList: .checkCheck
+        case .mealCheckIn: .eggFried
+        case .weightCheckIn: .feather
+        case .moodCheckIn: .smile
+        case .pomodoroTimer: .timer
         }
     }
 }

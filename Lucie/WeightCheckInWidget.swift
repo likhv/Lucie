@@ -9,8 +9,6 @@ struct WeightCheckInWidget: View {
     /// The value centered in the wheel. Optional because that's what
     /// `scrollPosition(id:)` binds to; it's only nil mid-layout.
     @State private var selection: Double?
-    /// Bumped when Check-in is tapped to play a firmer haptic.
-    @State private var checkInCount = 0
 
     private let initialWeight: Double
 
@@ -26,20 +24,15 @@ struct WeightCheckInWidget: View {
     private static let visibleRows: CGFloat = 3
 
     var body: some View {
-        VStack(spacing: 12) {
-            header
+        WidgetLayout(
+            title: Text("Weight"),
+            closeLabel: "Close Weight Check-in",
+            action: WidgetAction("Check-in") { onCheckIn(selection ?? initialWeight) },
+            onClose: onClose
+        ) {
             wheel
-            checkInButton
         }
-        .padding(10)
         .sensoryFeedback(.selection, trigger: selection)
-        .sensoryFeedback(.impact(weight: .medium), trigger: checkInCount)
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        WidgetHeader(title: Text("Weight"), closeLabel: "Close Weight Check-in", onClose: onClose)
     }
 
     // MARK: Wheel
@@ -48,14 +41,11 @@ struct WeightCheckInWidget: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Self.values, id: \.self) { value in
-                    let isSelected = value == selection
                     Text(value, format: .number.precision(.fractionLength(1)))
                         .font(.system(.largeTitle, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white)
-                        .scaleEffect(isSelected ? 1 : 0.92)
                         .frame(maxWidth: .infinity)
                         .frame(height: Self.rowHeight)
-                        .animation(.snappy(duration: 0.2), value: isSelected)
                 }
             }
             .scrollTargetLayout()
@@ -98,20 +88,11 @@ struct WeightCheckInWidget: View {
             }
         }
     }
-
-    // MARK: Check-in
-
-    private var checkInButton: some View {
-        WidgetPrimaryButton("Check-in") {
-            checkInCount += 1
-            onCheckIn(selection ?? initialWeight)
-        }
-    }
 }
 
 #Preview {
     WeightCheckInWidget(onClose: {})
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .glassEffect(.regular, in: .rect(cornerRadius: Composer.widgetCornerRadius))
         .padding(.horizontal, 24)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .preferredColorScheme(.dark)

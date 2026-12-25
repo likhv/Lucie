@@ -25,15 +25,16 @@ struct TodoWidget: View {
 
     /// Bumped on every check/uncheck to play a selection haptic.
     @State private var toggleCount = 0
-    /// Bumped on Submit to play a firmer haptic.
-    @State private var submitCount = 0
 
     private static let checkboxSize: CGFloat = 26
 
     var body: some View {
-        VStack(spacing: 12) {
-            WidgetHeader(title: Text(title), closeLabel: "Close To-do List", onClose: onClose)
-
+        WidgetLayout(
+            title: Text(title),
+            closeLabel: "Close To-do List",
+            action: WidgetAction("Submit") { onSubmit(items) },
+            onClose: onClose
+        ) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach($items) { $item in
                     taskRow($item)
@@ -41,15 +42,8 @@ struct TodoWidget: View {
                 addTaskRow
             }
             .padding(.horizontal, 10)
-
-            WidgetPrimaryButton("Submit") {
-                submitCount += 1
-                onSubmit(items)
-            }
         }
-        .padding(10)
         .sensoryFeedback(.selection, trigger: toggleCount)
-        .sensoryFeedback(.impact(weight: .medium), trigger: submitCount)
     }
 
     // MARK: Rows
@@ -115,7 +109,7 @@ struct TodoWidget: View {
 
 #Preview {
     TodoWidget(onClose: {})
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .glassEffect(.regular, in: .rect(cornerRadius: Composer.widgetCornerRadius))
         .padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .preferredColorScheme(.dark)

@@ -10,7 +10,6 @@ struct PomodoroWidget: View {
     @State private var minutes = 30
     /// When the running countdown ends; nil while not running.
     @State private var endDate: Date?
-    @State private var tapCount = 0
 
     private static let step = 5
     private static let range = 5...(12 * 60)
@@ -19,9 +18,16 @@ struct PomodoroWidget: View {
     ]
 
     var body: some View {
-        VStack(spacing: 16) {
-            WidgetHeader(title: Text("Pomodoro"), closeLabel: "Close Pomodoro", onClose: onClose)
-
+        WidgetLayout(
+            title: Text("Pomodoro"),
+            closeLabel: "Close Pomodoro",
+            action: WidgetAction(endDate == nil ? "Start" : "Stop") {
+                withAnimation(.smooth(duration: 0.3)) {
+                    endDate = endDate == nil ? .now.addingTimeInterval(Double(minutes) * 60) : nil
+                }
+            },
+            onClose: onClose
+        ) {
             // The setup stays in the layout (just hidden) while running, so the
             // card keeps its size when switching to the countdown.
             ZStack {
@@ -37,17 +43,8 @@ struct PomodoroWidget: View {
                     countdown(until: endDate)
                 }
             }
-
-            WidgetPrimaryButton(endDate == nil ? "Start" : "Stop") {
-                tapCount += 1
-                withAnimation(.smooth(duration: 0.3)) {
-                    endDate = endDate == nil ? .now.addingTimeInterval(Double(minutes) * 60) : nil
-                }
-            }
         }
-        .padding(10)
         .sensoryFeedback(.selection, trigger: minutes)
-        .sensoryFeedback(.impact(weight: .medium), trigger: tapCount)
     }
 
     // MARK: Setup
@@ -58,7 +55,7 @@ struct PomodoroWidget: View {
             Spacer(minLength: 0)
             Text(String(format: "%02d:%02d", minutes / 60, minutes % 60))
                 .font(.system(size: 76, weight: .regular).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .contentTransition(.numericText(value: Double(minutes)))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -91,7 +88,7 @@ struct PomodoroWidget: View {
                 } label: {
                     Text(preset.label)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(minutes == preset.minutes ? .primary : .secondary)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 12)
                         .frame(height: 40)
                         .background(.widgetSurface, in: .rect(cornerRadius: 12, style: .continuous))
@@ -129,7 +126,7 @@ struct PomodoroWidget: View {
 
 #Preview {
     PomodoroWidget(onClose: {})
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .glassEffect(.regular, in: .rect(cornerRadius: Composer.widgetCornerRadius))
         .padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .preferredColorScheme(.dark)

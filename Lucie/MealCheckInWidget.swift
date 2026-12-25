@@ -10,28 +10,38 @@ struct MealCheckInWidget: View {
 
     @State private var camera = CameraController()
     @State private var shutterCount = 0
+    /// Drives the entrance: the card settles in, then the controls follow.
+    @State private var isRevealed = false
 
     var body: some View {
         cameraLayer
             .aspectRatio(3 / 4, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 22))
+            // Concentric with the bar: its radius minus the 4pt rim below.
+            .clipShape(.rect(cornerRadius: Composer.widgetCornerRadius - 4))
+            .widgetReveal(isRevealed, step: 0)
             .overlay(alignment: .topLeading) {
                 WidgetCircleButton(.ellipsis, title: "More Options") {
                     // Flash, switch camera, pick from library, etc.
                 }
                 .hapticTap()
                 .padding(12)
+                .widgetReveal(isRevealed, step: 1)
             }
             .overlay(alignment: .topTrailing) {
                 WidgetCircleButton(.x, title: "Close Meal Check-in", action: onClose)
                     .padding(12)
+                    .widgetReveal(isRevealed, step: 1)
             }
             .overlay(alignment: .bottom) {
                 shutterButton
                     .padding(.bottom, 16)
+                    .widgetReveal(isRevealed, step: 2)
             }
             .padding(4)
             .sensoryFeedback(.impact(weight: .medium), trigger: shutterCount)
+            // Same entrance as the other widgets (see `WidgetLayout`).
+            .onAppear { isRevealed = false }
+            .task { isRevealed = true }
             .task { await camera.start() }
             .onDisappear { camera.stop() }
     }
@@ -203,7 +213,7 @@ private struct CameraPreview: UIViewRepresentable {
 
 #Preview {
     MealCheckInWidget(onClose: {})
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .glassEffect(.regular, in: .rect(cornerRadius: Composer.widgetCornerRadius))
         .padding(.horizontal, 24)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .preferredColorScheme(.dark)

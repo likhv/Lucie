@@ -44,6 +44,11 @@ enum Lucide: String {
     case x
     case ellipsis
     case minus
+    case checkCheck = "check-check"
+    case eggFried = "egg-fried"
+    case feather
+    case smile
+    case timer
 }
 
 /// Renders a Lucide icon as a tintable template image. The size scales
