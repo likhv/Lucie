@@ -31,10 +31,11 @@ struct PomodoroWidget: View {
             // The setup stays in the layout (just hidden) while running, so the
             // card keeps its size when switching to the countdown.
             ZStack {
-                VStack(spacing: 16) {
+                VStack(spacing: 0) {
                     durationPicker
                     presetRow
                 }
+                .padding(.bottom, 16)
                 .opacity(endDate == nil ? 1 : 0)
                 .allowsHitTesting(endDate == nil)
                 .accessibilityHidden(endDate != nil)
@@ -81,7 +82,7 @@ struct PomodoroWidget: View {
     }
 
     private var presetRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(Self.presets, id: \.minutes) { preset in
                 Button {
                     withAnimation(.snappy) { minutes = preset.minutes }

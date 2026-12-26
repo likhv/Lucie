@@ -20,6 +20,9 @@ struct Composer: View {
     @State private var isEditing = false
     /// Fades the text field in after it's inserted.
     @State private var isFieldVisible = false
+    /// The one-line "Type a message…" placeholder. Hidden the moment it's tapped
+    /// and shown again only after the bar has finished collapsing.
+    @State private var isPlaceholderVisible = true
     /// Height of the button row (the bar's height when collapsed, minus padding).
     @State private var rowHeight: CGFloat = 36
     /// Bumped to play a light tap for any button in the composer or its popups.
@@ -34,6 +37,9 @@ struct Composer: View {
     /// Popups sit at a fixed height relative to their buttons, 12pt above where the
     /// collapsed bar's top edge would be — they don't move up when the field expands.
     private var popupLift: CGFloat { rowHeight + Self.barVerticalPadding * 2 + 12 }
+    /// Solid (not vibrant/translucent) gray shared by the text field's prompt and
+    /// the one-line placeholder, so both read exactly the same over the glass.
+    private static let placeholderColor = Color(uiColor: .systemGray)
     /// Must match the input bar's vertical padding.
     private static let barVerticalPadding: CGFloat = 10
 
@@ -169,7 +175,14 @@ struct Composer: View {
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 4) {
             if isExpanded {
-                TextField("Type a message…", text: $text, axis: .vertical)
+                // Explicit prompt so it uses the same color as the one-line
+                // placeholder in the button row (the default prompt is dimmer).
+                TextField(
+                    "Type a message…",
+                    text: $text,
+                    prompt: Text("Type a message…").foregroundStyle(Self.placeholderColor),
+                    axis: .vertical
+                )
                     .lineLimit(1...5)
                     .focused($isFocused)
                     .submitLabel(.send)
@@ -252,6 +265,15 @@ struct Composer: View {
             withAnimation(.bouncy(duration: 0.4, extraBounce: 0.15)) {
                 isEditing = false
             }
+            // Bring the one-line placeholder back once the bar's narrowing
+            // (0.35s, see `isIdle`) is all but done, so it doesn't visibly slide,
+            // without waiting for the spring's full settle. Skip it if the user
+            // has started editing again in the meantime.
+            Task {
+                try? await Task.sleep(for: .seconds(0.25))
+                guard !isExpanded else { return }
+                isPlaceholderVisible = true
+            }
         }
     }
 
@@ -271,15 +293,21 @@ struct Composer: View {
             Button {
                 playTapHaptic()
                 activeMenu = nil
+                isPlaceholderVisible = false
                 isEditing = true
             } label: {
                 Text("Type a message…")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Self.placeholderColor)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
             }
-            .opacity(isExpanded ? 0 : 1)
+            .opacity(isPlaceholderVisible ? 1 : 0)
+            // Vanish instantly on tap: otherwise it fades with the bar's widening
+            // animation, sliding along while the real field's prompt fades in
+            // above it. Fading back in is triggered by `collapse()` once the bar
+            // has fully settled, so the label never moves while visible.
+            .animation(isPlaceholderVisible ? .easeInOut(duration: 0.3) : nil, value: isPlaceholderVisible)
             .allowsHitTesting(!isExpanded)
             .accessibilityHidden(isExpanded)
 

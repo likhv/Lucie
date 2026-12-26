@@ -47,6 +47,7 @@ struct MoodCheckInWidget: View {
             MoodBlossom(valence: valence)
                 .frame(width: 170, height: 170)
                 .accessibilityHidden(true)
+                .padding(.top, 24)
 
             // Each mood is its own view, so the old title blurs out while the
             // new one blurs in (instead of the text reflowing in place).
@@ -62,6 +63,7 @@ struct MoodCheckInWidget: View {
             MoodSlider(value: $valence)
                 .accessibilityLabel("Mood")
                 .accessibilityValue(Text(mood.title))
+//                .padding(.bottom, 24)
         }
         // A tick each time the slider crosses into another mood.
         .sensoryFeedback(.selection, trigger: mood)
@@ -75,7 +77,7 @@ struct MoodCheckInWidget: View {
 private struct MoodSlider: View {
     @Binding var value: Double
 
-    private static let height: CGFloat = 36
+    private static let height: CGFloat = 40
     private static let inset: CGFloat = 3
     private static var thumbSize: CGFloat { height - inset * 2 }
 
