@@ -25,6 +25,7 @@ struct ChatMessage: Identifiable {
 enum Lucide: String {
     case menu
     case search
+    case brain
     case ghost
     case messageCircle = "message-circle"
     case copy
@@ -49,6 +50,13 @@ enum Lucide: String {
     case feather
     case smile
     case timer
+    case droplet
+    case moon
+    case wind
+    case pill
+    case dumbbell
+    case bookOpen = "book-open"
+    case heart
 }
 
 /// Renders a Lucide icon as a tintable template image. The size scales
@@ -81,9 +89,9 @@ struct ContentView: View {
     }
 
     @State private var messages: [ChatMessage] = [
-        ChatMessage(role: .assistant, text: "I can help you pull up places, routes and anything else around you."),
-        ChatMessage(role: .user, text: "Let’s run short breathing"),
-        ChatMessage(role: .assistant, text: "Two minutes of box breathing is ready. Tap Start when you're set.", workedFor: .seconds(5))
+        ChatMessage(role: .assistant, text: "Hi! I’m here whenever you want to plan, track or check in on something."),
+        ChatMessage(role: .user, text: "Let’s do a quick check-in"),
+        ChatMessage(role: .assistant, text: "Sure. Pick what you’d like to start below, and I’ll take it from there.", workedFor: .seconds(3))
     ]
     @State private var draft = ""
     @State private var mode: ChatMode = .standard
@@ -150,19 +158,10 @@ struct ContentView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button {} label: {
-                Label { Text("Menu") } icon: { LucideImage(.menu) }
+                Label { Text("Memory") } icon: { LucideImage(.brain) }
             }
             .hapticTap()
         }
-
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {} label: {
-                Label { Text("Search") } icon: { LucideImage(.search) }
-            }
-            .hapticTap()
-        }
-
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
 
         // A single custom item, so the toolbar keeps its glass capsule but
         // renders the switcher's own colors instead of restyling the buttons.

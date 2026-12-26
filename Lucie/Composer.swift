@@ -85,6 +85,7 @@ struct Composer: View {
                     PopupMenu(
                         items: WidgetOption.allCases,
                         style: .large,
+                        isEnabled: \.isAvailable,
                         onSelect: selectWidget
                     ) { widget in
                         // Accent-blue pictogram on a faint accent-tinted circle,
@@ -141,7 +142,8 @@ struct Composer: View {
         case .moodCheckIn:
             MoodCheckInWidget(onClose: closeWidget, onCheckIn: { _ in closeWidget() })
                 .transition(Self.barContentTransition)
-        case nil:
+        // Unavailable widgets can't be selected, so they fall back to the input.
+        case nil, .waterIntake, .sleepLog, .breathing, .medication, .workout, .journal, .gratitude:
             inputBar
                 .transition(Self.barContentTransition)
         }
@@ -390,6 +392,14 @@ enum WidgetOption: String, CaseIterable, Identifiable {
     case weightCheckIn
     case moodCheckIn
     case pomodoroTimer
+    // Not built yet: listed in the menu but inactive.
+    case waterIntake
+    case sleepLog
+    case breathing
+    case medication
+    case workout
+    case journal
+    case gratitude
 
     var id: Self { self }
 
@@ -400,6 +410,13 @@ enum WidgetOption: String, CaseIterable, Identifiable {
         case .weightCheckIn: "Weight check-in"
         case .moodCheckIn: "Mood"
         case .pomodoroTimer: "Pomodoro"
+        case .waterIntake: "Water intake"
+        case .sleepLog: "Sleep log"
+        case .breathing: "Breathing"
+        case .medication: "Medication"
+        case .workout: "Workout"
+        case .journal: "Journal"
+        case .gratitude: "Gratitude"
         }
     }
 
@@ -411,6 +428,23 @@ enum WidgetOption: String, CaseIterable, Identifiable {
         case .weightCheckIn: .feather
         case .moodCheckIn: .smile
         case .pomodoroTimer: .timer
+        case .waterIntake: .droplet
+        case .sleepLog: .moon
+        case .breathing: .wind
+        case .medication: .pill
+        case .workout: .dumbbell
+        case .journal: .bookOpen
+        case .gratitude: .heart
+        }
+    }
+
+    /// Whether the widget is implemented and can be opened from the menu.
+    var isAvailable: Bool {
+        switch self {
+        case .todoList, .mealCheckIn, .weightCheckIn, .moodCheckIn, .pomodoroTimer:
+            true
+        case .waterIntake, .sleepLog, .breathing, .medication, .workout, .journal, .gratitude:
+            false
         }
     }
 }
@@ -432,13 +466,16 @@ private enum PopupMenuStyle {
     var font: Font { self == .compact ? .body : .title3 }
     /// Large menus scroll once they exceed this height; the last visible row is
     /// cut off on purpose, hinting that there's more below.
-    var maxHeight: CGFloat? { self == .compact ? nil : 370 }
+    /// Fits 4.5 large rows: top padding (14) + 4.5 × row height (40pt icon + 2 × 10 padding).
+    var maxHeight: CGFloat? { self == .compact ? nil : 14 + 4.5 * 60 }
 }
 
 /// Glass menu whose rows appear line by line after the panel springs open.
 private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
     let items: [Item]
     var style: PopupMenuStyle = .compact
+    /// Disabled rows are shown dimmed and can't be tapped.
+    var isEnabled: (Item) -> Bool = { _ in true }
     var onSelect: (Item) -> Void
     @ViewBuilder var leading: (Item) -> Leading
     var title: (Item) -> LocalizedStringKey
@@ -450,6 +487,8 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
     private static var firstRowDelay: Double { 0.16 }
     /// Gap between consecutive rows.
     private static var rowStagger: Double { 0.1 }
+    /// Rows beyond this index appear together with the last staggered one.
+    private static var maxStaggeredRows: Int { 6 }
 
     var body: some View {
         if let maxHeight = style.maxHeight {
@@ -458,6 +497,8 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            // Always open showing the first rows.
+            .defaultScrollAnchor(.top)
             .frame(maxHeight: maxHeight)
             .fixedSize(horizontal: false, vertical: true)
             // Keep scrolled rows inside the panel's rounded corners.
@@ -483,13 +524,16 @@ private struct PopupMenu<Item: Identifiable & Hashable, Leading: View>: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .opacity(itemsVisible ? 1 : 0)
+                .disabled(!isEnabled(item))
+                .opacity(itemsVisible ? (isEnabled(item) ? 1 : 0.35) : 0)
                 .offset(y: itemsVisible ? 0 : 12)
                 .blur(radius: itemsVisible ? 0 : 4)
                 // Rows wait until the panel has mostly opened, then follow one another.
+                // The stagger stops growing past the rows visible without scrolling,
+                // so the rest are already in place when scrolled to.
                 .animation(
                     .bouncy(duration: 0.4, extraBounce: 0.15)
-                        .delay(Self.firstRowDelay + Double(index) * Self.rowStagger),
+                        .delay(Self.firstRowDelay + Double(min(index, Self.maxStaggeredRows)) * Self.rowStagger),
                     value: itemsVisible
                 )
             }
