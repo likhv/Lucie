@@ -289,6 +289,16 @@ private struct ProteinCard: View {
 
     @Environment(\.cardReveal) private var reveal
 
+    private static let ringSize: CGFloat = 148
+    private static let dotCount = 48
+    /// Round dots: zero-length dashes with round caps, spaced so exactly
+    /// `dotCount` fit around the ring with no uneven gap where it closes.
+    private static let dots = StrokeStyle(
+        lineWidth: 5,
+        lineCap: .round,
+        dash: [0, .pi * ringSize / CGFloat(dotCount)]
+    )
+
     /// Ring fill and the counted-up number, driven together.
     private var fillAnimation: Animation {
         .smooth(duration: 1.1).delay(reveal.contentDelay)
@@ -299,25 +309,29 @@ private struct ProteinCard: View {
         let shown = reveal.isRevealed ? eaten : 0
         BrainCard {
             ZStack {
+                // Same dot pattern for track and progress, both starting at
+                // the top, so the lit dots sit exactly on the dim ones.
                 Circle()
-                    .stroke(Color(.userBubble).opacity(0.2), lineWidth: 3)
+                    .stroke(Color(.userBubble).opacity(0.2), style: Self.dots)
+                    .rotationEffect(.degrees(-90))
                 Circle()
                     .trim(from: 0, to: Double(shown) / Double(goal))
-                    .stroke(Color(.userBubble), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(Color(.userBubble), style: Self.dots)
                     .rotationEffect(.degrees(-90))
                     .animation(fillAnimation, value: shown)
                 VStack(spacing: 0) {
-                    Text("\(shown)/\(goal)")
-                        .font(.title.weight(.medium).monospacedDigit())
+                    // Same style as the calendar card's date.
+                    Text("\(shown)g")
+                        .font(.title.monospacedDigit())
                         .contentTransition(.numericText(value: Double(shown)))
                         .animation(fillAnimation, value: shown)
-                    Text("Protein, g")
+                    Text("Protein")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 .revealContent()
             }
-            .frame(width: 148, height: 148)
+            .frame(width: Self.ringSize, height: Self.ringSize)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Protein: \(eaten) of \(goal) grams")
@@ -332,8 +346,9 @@ private struct MoodCard: View {
         BrainCard {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
-                MoodBlossom(valence: 0.6)
+                MoodBlossom(valence: 0.6, glowOpacity: 0.25)
                     .frame(width: 120, height: 120)
+                    .modifier(BreathingPulse())
                     // Springs up from small as the card appears.
                     .scaleEffect(reveal.isRevealed ? 1 : 0.4)
                     .opacity(reveal.isRevealed ? 1 : 0)
@@ -347,6 +362,35 @@ private struct MoodCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .revealContent()
+            }
+        }
+        // Keep the pulsing glow inside the card.
+        .clipShape(.rect(cornerRadius: 24, style: .continuous))
+    }
+}
+
+/// A slow, calm "breathing" loop: the view swells slightly while a soft halo
+/// behind it brightens, then both settle back. Off with Reduce Motion.
+private struct BreathingPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.phaseAnimator([false, true]) { view, isInhaling in
+                view
+                    .scaleEffect(isInhaling ? 1.1 : 0.84)
+                    .background {
+                        Circle()
+                            .fill(MoodBlossom.color(for: 0.6))
+                            .blur(radius: 30)
+                            .scaleEffect(isInhaling ? 1.15 : 0.8)
+                            .opacity(isInhaling ? 0.2 : 0)
+                    }
+            } animation: { _ in
+                // A relaxed breath: ~1.8s in, ~1.8s out.
+                .easeInOut(duration: 1.8)
             }
         }
     }
@@ -394,7 +438,7 @@ private struct TodoCard: View {
     @State private var newTask = ""
     @State private var toggleCount = 0
 
-    private static let checkboxSize: CGFloat = 24
+    private static let checkboxSize: CGFloat = 22
     /// Gap between a checkbox and its title.
     private static let rowSpacing: CGFloat = 12
 
@@ -434,7 +478,7 @@ private struct TodoCard: View {
 
     private var addTaskRow: some View {
         HStack(spacing: Self.rowSpacing) {
-            LucideImage(.plus, size: 22)
+            LucideImage(.plus, size: 20)
                 .foregroundStyle(.tertiary)
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
             TextField(text: $newTask) { Text("Add task") }
@@ -445,11 +489,12 @@ private struct TodoCard: View {
     }
 
     private func checkbox(isDone: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         return ZStack {
             if isDone {
                 shape.fill(Color(.userBubble))
-                LucideImage(.check, size: 16)
+                // Large relative to the box: Lucide's check has built-in padding.
+                LucideImage(.check, size: 19)
                     .foregroundStyle(Color(.userBubbleText))
                     .transition(.scale.combined(with: .opacity))
             } else {

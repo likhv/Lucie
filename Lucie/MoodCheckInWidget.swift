@@ -126,6 +126,8 @@ private struct MoodSlider: View {
 /// Also shown on the Brain screen's mood card.
 struct MoodBlossom: View {
     let valence: Double
+    /// Strength of the soft glow behind the shape.
+    var glowOpacity: Double = 0.6
 
     var body: some View {
         let color = Self.color(for: valence)
@@ -134,7 +136,7 @@ struct MoodBlossom: View {
             ZStack {
                 // Soft glow behind the shape.
                 BlossomShape(valence: valence)
-                    .fill(color.opacity(0.6))
+                    .fill(color.opacity(glowOpacity))
                     .blur(radius: 24)
                 BlossomShape(valence: valence)
                     .fill(
