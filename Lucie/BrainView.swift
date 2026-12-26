@@ -340,24 +340,29 @@ private struct ProteinCard: View {
 }
 
 private struct MoodCard: View {
-    @Environment(\.cardReveal) private var reveal
+    /// Today's mood (mockup): pleasant.
+    private static let valence = 0.8
+
+    /// The 3D view is created only after the screen's push transition, so
+    /// setting up its renderer doesn't stall the slide-in and card entrance.
+    @State private var showsBlossom = false
 
     var body: some View {
         BrainCard {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
-                MoodBlossom(valence: 0.6, glowOpacity: 0.25)
-                    .frame(width: 120, height: 120)
-                    .modifier(BreathingPulse())
-                    // Springs up from small as the card appears.
-                    .scaleEffect(reveal.isRevealed ? 1 : 0.4)
-                    .opacity(reveal.isRevealed ? 1 : 0)
-                    .animation(
-                        .bouncy(duration: 0.7, extraBounce: 0.2).delay(reveal.contentDelay + 0.05),
-                        value: reveal.isRevealed
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("Slightly Pleasant")
+                ZStack {
+                    if showsBlossom {
+                        MoodBlossom3DView(valence: Self.valence)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: 150, height: 150)
+                .animation(.easeOut(duration: 0.4), value: showsBlossom)
+                .modifier(BreathingPulse(color: MoodBlossom.color(for: Self.valence)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement()
+                .accessibilityLabel(Mood(valence: Self.valence).title)
                 Text("Mood")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -366,12 +371,18 @@ private struct MoodCard: View {
         }
         // Keep the pulsing glow inside the card.
         .clipShape(.rect(cornerRadius: 24, style: .continuous))
+        .task {
+            // Wait out the navigation push (~0.35s) before building the 3D scene.
+            try? await Task.sleep(for: .milliseconds(400))
+            showsBlossom = true
+        }
     }
 }
 
-/// A slow, calm "breathing" loop: the view swells slightly while a soft halo
-/// behind it brightens, then both settle back. Off with Reduce Motion.
+/// A slow, calm "breathing" loop: a soft halo behind the view brightens, then
+/// settles back. The view itself keeps its size. Off with Reduce Motion.
 private struct BreathingPulse: ViewModifier {
+    let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -380,17 +391,18 @@ private struct BreathingPulse: ViewModifier {
         } else {
             content.phaseAnimator([false, true]) { view, isInhaling in
                 view
-                    .scaleEffect(isInhaling ? 1.1 : 0.84)
                     .background {
                         Circle()
-                            .fill(MoodBlossom.color(for: 0.6))
-                            .blur(radius: 30)
-                            .scaleEffect(isInhaling ? 1.15 : 0.8)
-                            .opacity(isInhaling ? 0.2 : 0)
+                            .fill(color)
+                            .blur(radius: 36)
+                            // A subtle swell and a faint glow that never fully
+                            // vanishes, so the breath reads as calm, not flashing.
+                            .scaleEffect(isInhaling ? 1.05 : 0.95)
+                            .opacity(isInhaling ? 0.12 : 0.05)
                     }
             } animation: { _ in
-                // A relaxed breath: ~1.8s in, ~1.8s out.
-                .easeInOut(duration: 1.8)
+                // A slower, relaxed breath: ~2.6s in, ~2.6s out.
+                .easeInOut(duration: 2.6)
             }
         }
     }

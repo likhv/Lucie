@@ -44,7 +44,7 @@ struct MoodCheckInWidget: View {
             action: WidgetAction("Check-in") { onCheckIn(mood) },
             onClose: onClose
         ) {
-            MoodBlossom(valence: valence)
+            MoodBlossom3DView(valence: valence)
                 .frame(width: 170, height: 170)
                 .accessibilityHidden(true)
                 .padding(.top, 24)

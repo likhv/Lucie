@@ -1,5 +1,6 @@
 import SwiftUI
 import RealityKit
+import Metal
 
 /// A 3D, "inflated" version of `MoodBlossom`: the same outline (soft petals
 /// for pleasant moods, a straight-sided star for unpleasant ones) puffed up
@@ -16,39 +17,36 @@ struct MoodBlossom3DView: View {
             blossom.apply(valence: valence)
             content.add(blossom)
 
-            // Camera looking down -z at the blossom.
+            // Camera looking down -z at the blossom: a narrow 20° field of
+            // view from far away flattens the perspective (close to an
+            // orthographic look). At this distance the outline (radius 1)
+            // fills ~90% of a square frame: 1 / (tan(10°) · 0.9) ≈ 6.3.
             let camera = Entity()
-            camera.components.set(PerspectiveCameraComponent())
-            camera.position = [0, 0, 3.4]
+            camera.components.set(PerspectiveCameraComponent(near: 1, far: 20, fieldOfViewInDegrees: 20))
+            camera.position = [0, 0, 6.3]
             content.add(camera)
 
-            // Key light from the upper left, soft fill from the lower right.
-            let key = DirectionalLight()
-            key.light.intensity = 2800
-            key.look(at: .zero, from: [-1.5, 2, 2.5], relativeTo: nil)
-            content.add(key)
+            // No lights: the material is unlit and colors itself in the shader.
 
-            let fill = PointLight()
-            fill.light.intensity = 9000
-            fill.light.attenuationRadius = 10
-            fill.position = [1.8, -1.4, 2]
-            content.add(fill)
-
-            // Frontal spin in the screen plane (like the 2D blossom), with only
-            // a slight wobble so the light still catches the depth.
+            // Frontal spin in the screen plane (like the 2D blossom), with a
+            // visible wobble (~15°) so the sides and thickness come into view.
             let clock = Clock()
             _ = content.subscribe(to: SceneEvents.Update.self) { event in
                 clock.time += Float(event.deltaTime)
                 let t = clock.time
                 let spin = simd_quatf(angle: t * 0.25, axis: [0, 0, 1])
-                let tiltY = simd_quatf(angle: sin(t * 0.6) * 0.08, axis: [0, 1, 0])
-                let tiltX = simd_quatf(angle: cos(t * 0.45) * 0.06, axis: [1, 0, 0])
+                let tiltY = simd_quatf(angle: sin(t * 0.6) * 0.26, axis: [0, 1, 0])
+                let tiltX = simd_quatf(angle: cos(t * 0.45) * 0.2, axis: [1, 0, 0])
                 blossom.orientation = tiltY * tiltX * spin
             }
         } update: { content in
             for case let blossom as BlossomEntity in content.entities {
                 blossom.apply(valence: valence)
             }
+        } placeholder: {
+            // Replaces RealityView's default loading indicator: show nothing
+            // while the scene is set up.
+            Color.clear
         }
     }
 
@@ -62,6 +60,7 @@ struct MoodBlossom3DView: View {
 /// valence actually changes.
 private final class BlossomEntity: Entity {
     private var geometry: MoodBlossomGeometry?
+    private var material: (any RealityKit.Material)?
     private var valence: Double?
 
     func apply(valence newValue: Double) {
@@ -76,12 +75,17 @@ private final class BlossomEntity: Entity {
         // Rewrites the vertex buffer in place; the GPU resource is reused.
         geometry.update(valence: newValue)
 
-        let material = MoodBlossomGeometry.material(valence: newValue)
+        // Reuse the same material and only change its parameters. Building a
+        // fresh `CustomMaterial` each time makes RealityKit re-prepare it,
+        // which shows up as the solid blinking out for a frame or two.
+        let updated = MoodBlossomGeometry.material(valence: newValue, reusing: material)
+        material = updated
+
         if var model = components[ModelComponent.self] {
-            model.materials = [material]
+            model.materials = [updated]
             components.set(model)
         } else {
-            components.set(ModelComponent(mesh: geometry.resource, materials: [material]))
+            components.set(ModelComponent(mesh: geometry.resource, materials: [updated]))
         }
     }
 }
@@ -93,9 +97,9 @@ private final class BlossomEntity: Entity {
 final class MoodBlossomGeometry {
     /// Angular resolution around the outline. A multiple of 20 and 12 so
     /// every star tip/notch and petal peak lands exactly on a vertex.
-    static let segments = 240
+    static let segments = 120
     /// Rings from the front pole to the back pole.
-    static let rings = 48
+    static let rings = 32
     /// Half-thickness of the solid relative to its radius.
     static let depth: Float = 0.42
 
@@ -207,7 +211,48 @@ final class MoodBlossomGeometry {
         }
     }
 
-    static func material(valence: Double) -> PhysicallyBasedMaterial {
+    /// The glowing gradient material (Metal surface shader in
+    /// `MoodBlossomShader.metal`), falling back to plain PBR if the shader
+    /// can't be loaded.
+    /// Pass the previously returned material as `existing` to update its
+    /// parameters instead of creating a new one.
+    static func material(valence: Double, reusing existing: (any RealityKit.Material)? = nil) -> any RealityKit.Material {
+        let glow = MoodGlowPalette.colors(for: valence)
+
+        var custom: CustomMaterial?
+        if let existing = existing as? CustomMaterial {
+            custom = existing
+        } else if let shader = glowShader {
+            custom = try? CustomMaterial(surfaceShader: shader, lightingModel: .unlit)
+        }
+        guard var material = custom else {
+            return fallbackMaterial(valence: valence)
+        }
+
+        // Stronger moods (either direction) make the surface flow faster.
+        let energy = Float(abs(valence - 0.5) * 2)
+        material.baseColor = .init(tint: glow.top)
+        material.emissiveColor = .init(color: glow.mid)
+        material.custom.value = SIMD4(glow.bottom, energy)
+        return material
+    }
+
+    /// Loads the Metal library and shader and builds a material ahead of
+    /// time (this also spins up RealityKit, ~0.7s on first touch), so the
+    /// first blossom on screen doesn't pay for it. Safe to call off the main
+    /// thread; call once at app launch.
+    nonisolated static func prewarm() {
+        guard let shader = glowShader else { return }
+        _ = try? CustomMaterial(surfaceShader: shader, lightingModel: .unlit)
+    }
+
+    /// Loaded once; creating materials afterwards is cheap.
+    nonisolated private static let glowShader: CustomMaterial.SurfaceShader? = {
+        guard let library = MTLCreateSystemDefaultDevice()?.makeDefaultLibrary() else { return nil }
+        return CustomMaterial.SurfaceShader(named: "moodBlossomSurface", in: library)
+    }()
+
+    private static func fallbackMaterial(valence: Double) -> PhysicallyBasedMaterial {
         let color = UIColor(MoodBlossom.color(for: valence))
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(tint: color)
@@ -247,6 +292,48 @@ final class MoodBlossomGeometry {
         let r1 = isTipFirst ? inner : outer
         let line = r0 * r1 * sin(segment) / (r0 * sin(angle - a0) + r1 * sin(a1 - angle))
         return radius * (1 - distance) + line * distance
+    }
+}
+
+// MARK: - Glow palette
+
+/// Three-tone glowing gradients for the 3D blossom (cool top, pale glowing
+/// band, warm bottom), following the same mood progression as
+/// `MoodBlossom.color(for:)`:
+/// violet (unpleasant) → blue (neutral) → aqua → amber → sunset (pleasant).
+enum MoodGlowPalette {
+    private typealias Stop = (top: SIMD3<Float>, mid: SIMD3<Float>, bottom: SIMD3<Float>)
+
+    /// Built from the app's pastel mood scale (`MoodBlossom.color(for:)`):
+    /// `top` is a slightly richer take on the pastel, `mid` a lighter but
+    /// still clearly tinted version of it (never near-white), and `bottom`
+    /// a gentle neighboring hue for soft variety.
+    private static let stops: [Stop] = [
+        ([0.70, 0.58, 0.98], [0.85, 0.76, 1.00], [0.90, 0.74, 0.98]), // #BFA3FF lavender
+        ([0.62, 0.64, 0.98], [0.80, 0.81, 1.00], [0.80, 0.70, 1.00]), // #B0B5FF periwinkle
+        ([0.60, 0.71, 0.98], [0.78, 0.86, 1.00], [0.74, 0.72, 1.00]), // #ABC4FF
+        ([0.58, 0.76, 0.98], [0.76, 0.88, 1.00], [0.76, 0.78, 1.00]), // #A9D3FF accent (neutral)
+        ([0.55, 0.83, 0.91], [0.76, 0.95, 0.96], [0.72, 0.85, 1.00]), // #A3E3F0 aqua
+        ([1.00, 0.82, 0.55], [1.00, 0.93, 0.74], [1.00, 0.78, 0.66]), // #FFE3A3 butter
+        ([1.00, 0.70, 0.57], [1.00, 0.85, 0.76], [1.00, 0.78, 0.80]), // #FFC2A3 peach
+    ]
+
+    /// UIColor versions, for the material's color properties and SwiftUI.
+    static func colors(for valence: Double) -> (top: UIColor, mid: UIColor, bottom: SIMD3<Float>) {
+        let stop = interpolated(valence)
+        return (uiColor(stop.top), uiColor(stop.mid), stop.bottom)
+    }
+
+    private static func interpolated(_ valence: Double) -> Stop {
+        let position = Float(min(max(valence, 0), 1)) * Float(stops.count - 1)
+        let lower = min(Int(position), stops.count - 2)
+        let t = SIMD3<Float>(repeating: position - Float(lower))
+        let a = stops[lower], b = stops[lower + 1]
+        return (simd_mix(a.top, b.top, t), simd_mix(a.mid, b.mid, t), simd_mix(a.bottom, b.bottom, t))
+    }
+
+    private static func uiColor(_ rgb: SIMD3<Float>) -> UIColor {
+        UIColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1)
     }
 }
 
@@ -292,5 +379,21 @@ private struct MoodBlossom3DPreview: View {
         }
     }
     .background(Color(white: 0.07))
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Mood Widget") {
+    // Shown the way the composer presents it: in its glass, at the bottom.
+    MoodCheckInWidget(onClose: {})
+        .glassEffect(.regular, in: .rect(cornerRadius: 40))
+        .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Brain") {
+    NavigationStack {
+        BrainView()
+    }
     .preferredColorScheme(.dark)
 }
