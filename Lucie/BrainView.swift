@@ -16,7 +16,7 @@ struct BrainView: View {
                     ProteinCard()
                     MoodCard()
                 }
-                .frame(height: BrainCard<EmptyView>.standardHeight)
+                .frame(height: 200)
                 InsightCard(onBack: { dismiss() })
                 TodoCard()
                 SpendingCard()
@@ -46,6 +46,12 @@ struct BrainView: View {
 // MARK: - Card
 
 /// Rounded dark card every Brain section sits on.
+///
+/// Type scale shared by all cards (standard text styles, so they follow Dynamic Type):
+/// - `.title`: headlines and key values (summary, date, quote, amount, protein)
+/// - `.body`: content (tasks, weekday, links)
+/// - `.subheadline`: card labels and event titles
+/// - `.caption`: small metadata (event times, units)
 private struct BrainCard<Content: View>: View {
     /// Minimum outer height of the card, padding included.
     var minHeight: CGFloat = Self.standardHeight
@@ -89,8 +95,7 @@ private struct SummaryCard: View {
 
     var body: some View {
         BrainCard {
-            // 24pt text on a 34pt line pitch (≈29pt line + 5pt spacing), as in the mockup.
-            FlowLayout(spacing: 6, lineSpacing: 5) {
+            FlowLayout(spacing: 7, lineSpacing: 0) {
                 ForEach(Array(Self.tokens.enumerated()), id: \.offset) { _, token in
                     switch token {
                     case .word(let word):
@@ -98,17 +103,15 @@ private struct SummaryCard: View {
                     case .calendar:
                         CalendarBadge(date: .now)
                     case .avatar:
-                        Text("👩‍🦰")
-                            .font(.system(size: 17))
-                            .frame(width: 27, height: 27)
-                            .background(Color(.systemGray4), in: .circle)
+                        Image(.vanessa)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 34, height: 34)
+                            .clipShape(.circle)
                     }
                 }
             }
-            .font(.system(size: 24))
-            // The mockup's text box stops short of the card's right edge,
-            // so the sentence wraps onto three lines.
-            .padding(.trailing, 40)
+            .font(.title)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("You have 3 meetings today and a message from Vanessa")
         }
@@ -176,7 +179,7 @@ private struct EventRow: View {
                 Text(title)
                     .font(.subheadline)
                 Text(time)
-                    .font(.system(size: 10))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -211,13 +214,13 @@ private struct ProteinCard: View {
                     .rotationEffect(.degrees(-90))
                 VStack(spacing: 0) {
                     Text("\(eaten)/\(goal)")
-                        .font(.title2.monospacedDigit())
+                        .font(.title.weight(.medium).monospacedDigit())
                     Text("Protein, g")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 134, height: 134)
+            .frame(width: 148, height: 148)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Protein: \(eaten) of \(goal) grams")
@@ -231,7 +234,7 @@ private struct MoodCard: View {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
                 MoodBlossom(valence: 0.6)
-                    .frame(width: 100, height: 100)
+                    .frame(width: 120, height: 120)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel("Slightly Pleasant")
                 Text("Mood")
@@ -255,7 +258,7 @@ private struct InsightCard: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)
                 Text("“I want to work less and surf more…”")
-                    .font(.system(size: 24))
+                    .font(.title)
                 Spacer(minLength: 16)
                 backButton
             }
