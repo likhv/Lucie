@@ -371,23 +371,24 @@ private struct BreathingPulse: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content.phaseAnimator([false, true]) { view, isInhaling in
-                view
-                    .background {
-                        Circle()
-                            .fill(color)
-                            .blur(radius: 36)
+        // Only the halo runs the phase animation. Wrapping `content` in it
+        // would also animate the content's per-frame updates (the blossom's
+        // shader clock) with the slow breath curve, stalling its spin.
+        content.background {
+            if !reduceMotion {
+                Circle()
+                    .fill(color)
+                    .blur(radius: 36)
+                    .phaseAnimator([false, true]) { halo, isInhaling in
+                        halo
                             // A subtle swell and a faint glow that never fully
                             // vanishes, so the breath reads as calm, not flashing.
                             .scaleEffect(isInhaling ? 1.05 : 0.95)
                             .opacity(isInhaling ? 0.12 : 0.05)
+                    } animation: { _ in
+                        // A slower, relaxed breath: ~2.6s in, ~2.6s out.
+                        .easeInOut(duration: 2.6)
                     }
-            } animation: { _ in
-                // A slower, relaxed breath: ~2.6s in, ~2.6s out.
-                .easeInOut(duration: 2.6)
             }
         }
     }

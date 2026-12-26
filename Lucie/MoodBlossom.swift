@@ -28,6 +28,10 @@ struct MoodBlossom: View {
                         .float3(palette.bottom.x, palette.bottom.y, palette.bottom.z)
                     ))
                 }
+                // The shader clock advances every frame on its own; never let
+                // an animation from a parent view interpolate it (that would
+                // make the spin lag and stall).
+                .transaction { $0.animation = nil }
         }
     }
 
