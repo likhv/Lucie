@@ -155,6 +155,12 @@ struct ContentView: View {
             .navigationDestination(isPresented: $isBrainPresented) {
                 BrainView()
             }
+            // Leaving the Brain screen any way (back button, edge swipe,
+            // "Back to conversation") gets a light tap. Opening is already
+            // covered by the Memory button's tap.
+            .sensoryFeedback(.impact(weight: .light), trigger: isBrainPresented) { wasPresented, isPresented in
+                wasPresented && !isPresented
+            }
         }
     }
 

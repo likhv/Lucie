@@ -8,6 +8,8 @@ struct BrainView: View {
     @Environment(\.dismiss) private var dismiss
     /// Flipped on appear to play the cards' staggered entrance.
     @State private var isRevealed = false
+    /// Bumped once per card as the cards cascade in, for a soft haptic ripple.
+    @State private var revealTick = 0
 
     var body: some View {
         ScrollView {
@@ -22,7 +24,7 @@ struct BrainView: View {
                     MoodCard()
                         .revealCard(isRevealed, order: 3)
                 }
-                .frame(height: 200)
+                .frame(height: BrainCardHeight.standard)
                 InsightCard(onBack: { dismiss() })
                     .revealCard(isRevealed, order: 4)
                 TodoCard()
@@ -47,8 +49,26 @@ struct BrainView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         // `.task` runs after the hidden state has rendered, so the entrance animates.
-        .task { isRevealed = true }
+        .task {
+            isRevealed = true
+            await playRevealHaptics()
+        }
+        // A soft, light tick per card: the entrance is felt as a quick ripple.
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: revealTick)
     }
+
+    /// One tick as each card starts appearing, on the same schedule as
+    /// `CardRevealModifier` (0.05s, then every 0.07s).
+    private func playRevealHaptics() async {
+        try? await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<Self.cardCount {
+            revealTick += 1
+            try? await Task.sleep(for: .milliseconds(70))
+        }
+    }
+
+    /// Number of cards in the entrance cascade (orders 0…6 below).
+    private static let cardCount = 7
 
     /// Gap between cards, both vertically and side by side.
     private static let cardSpacing: CGFloat = 8
@@ -63,13 +83,20 @@ struct BrainView: View {
 /// - `.body`: content (tasks, weekday, links)
 /// - `.subheadline`: card labels and event titles
 /// - `.footnote`: small metadata (event times, units)
+/// Card heights, shared so cards line up: one standard height for both the
+/// small (half-width) and medium (full-width) cards, and a large one.
+private enum BrainCardHeight {
+    /// Small and medium cards. Fits the protein ring (148pt) plus padding.
+    static let standard: CGFloat = 190
+    /// Large cards (to-do list).
+    static let large: CGFloat = 350
+}
+
 private struct BrainCard<Content: View>: View {
     /// Minimum outer height of the card, padding included.
-    var minHeight: CGFloat = Self.standardHeight
+    var minHeight: CGFloat = BrainCardHeight.standard
     @ViewBuilder var content: Content
 
-    /// Height of most cards in the mockup.
-    static var standardHeight: CGFloat { 170 }
     static var padding: CGFloat { 16 }
     private static var cornerRadius: CGFloat { 24 }
 
@@ -421,7 +448,8 @@ private struct InsightCard: View {
         Button { onBack() } label: { Text("Back to conversation") }
             .buttonStyle(.plain)
             .foregroundStyle(Color(.switcherSelectedIcon))
-            .hapticTap()
+            // No tap haptic here: leaving the Brain screen plays one
+            // (see ContentView), which would double up with it.
     }
 }
 
@@ -435,13 +463,14 @@ private struct TodoCard: View {
     ]
     @State private var newTask = ""
     @State private var toggleCount = 0
+    @State private var addedCount = 0
 
     private static let checkboxSize: CGFloat = 22
     /// Gap between a checkbox and its title.
     private static let rowSpacing: CGFloat = 12
 
     var body: some View {
-        BrainCard(minHeight: 350) {
+        BrainCard(minHeight: BrainCardHeight.large) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("To-do today")
                     .font(.title)
@@ -472,6 +501,7 @@ private struct TodoCard: View {
             }
         }
         .sensoryFeedback(.selection, trigger: toggleCount)
+        .sensoryFeedback(.success, trigger: addedCount)
     }
 
     private var addTaskRow: some View {
@@ -482,6 +512,8 @@ private struct TodoCard: View {
             TextField(text: $newTask) { Text("Add task") }
                 .submitLabel(.done)
                 .onSubmit { addTask() }
+                // Same per-keystroke tick as the chat composer.
+                .typingHaptic(for: newTask)
         }
         .padding(.vertical, 10)
     }
@@ -507,6 +539,7 @@ private struct TodoCard: View {
         guard !trimmed.isEmpty else { return }
         withAnimation(.snappy) { items.append(TodoItem(title: trimmed)) }
         newTask = ""
+        addedCount += 1
     }
 }
 
