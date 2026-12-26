@@ -131,7 +131,7 @@ struct Composer: View {
             TodoWidget(onClose: closeWidget, onSubmit: { _ in closeWidget() })
                 .transition(Self.barContentTransition)
         case .pomodoroTimer:
-            PomodoroWidget(onClose: closeWidget)
+            PomodoroWidget(onClose: closeWidget, onStart: { _ in closeWidget() })
                 .transition(Self.barContentTransition)
         case .mealCheckIn:
             MealCheckInWidget(onClose: closeWidget, onCapture: { _ in closeWidget() })

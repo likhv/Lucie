@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// The Pomodoro state of the input bar: a duration (hours:minutes) adjustable
-/// with −/+ or presets, and a Start button that runs a countdown.
+/// with −/+ or presets, and a Start button that hands the duration back.
 /// Rendered inside the composer's glass.
 struct PomodoroWidget: View {
     var onClose: () -> Void
+    /// Called with the chosen duration in minutes when Start is tapped.
+    var onStart: (Int) -> Void = { _ in }
 
     /// Chosen duration in minutes.
     @State private var minutes = 30
-    /// When the running countdown ends; nil while not running.
-    @State private var endDate: Date?
 
     private static let step = 5
     private static let range = 5...(12 * 60)
@@ -21,29 +21,14 @@ struct PomodoroWidget: View {
         WidgetLayout(
             title: Text("Pomodoro"),
             closeLabel: "Close Pomodoro",
-            action: WidgetAction(endDate == nil ? "Start" : "Stop") {
-                withAnimation(.smooth(duration: 0.3)) {
-                    endDate = endDate == nil ? .now.addingTimeInterval(Double(minutes) * 60) : nil
-                }
-            },
+            action: WidgetAction("Start") { onStart(minutes) },
             onClose: onClose
         ) {
-            // The setup stays in the layout (just hidden) while running, so the
-            // card keeps its size when switching to the countdown.
-            ZStack {
-                VStack(spacing: 0) {
-                    durationPicker
-                    presetRow
-                }
-                .padding(.bottom, 16)
-                .opacity(endDate == nil ? 1 : 0)
-                .allowsHitTesting(endDate == nil)
-                .accessibilityHidden(endDate != nil)
-
-                if let endDate {
-                    countdown(until: endDate)
-                }
+            VStack(spacing: 0) {
+                durationPicker
+                presetRow
             }
+            .padding(.bottom, 16)
         }
         .sensoryFeedback(.selection, trigger: minutes)
     }
@@ -98,30 +83,6 @@ struct PomodoroWidget: View {
                 .buttonStyle(.plain)
             }
         }
-    }
-
-    // MARK: Running
-
-    private func countdown(until endDate: Date) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = max(0, Int(endDate.timeIntervalSince(context.date).rounded(.up)))
-            Text(Self.format(seconds: remaining))
-                .font(.system(size: 76, weight: .regular).monospacedDigit())
-                .contentTransition(.numericText(countsDown: true))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .animation(.snappy, value: remaining)
-                .onChange(of: remaining == 0) { _, finished in
-                    if finished { withAnimation(.smooth) { self.endDate = nil } }
-                }
-        }
-        .transition(.opacity)
-    }
-
-    /// "MM:SS" under an hour, "H:MM:SS" above.
-    private static func format(seconds: Int) -> String {
-        let h = seconds / 3600, m = seconds % 3600 / 60, s = seconds % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
     }
 }
 
