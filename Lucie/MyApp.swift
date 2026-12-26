@@ -6,11 +6,11 @@ import SwiftUI
             ContentView()
                 // Load the 3D mood blossom's shader up front, so it appears
                 // instantly in the mood widget and on the Brain screen.
-                // Off the main thread: first touch of RealityKit costs ~0.7s.
+                // RealityKit must be set up on the main thread, so wait until
+                // the first screen is up, then warm it (~0.7s on first touch).
                 .task {
-                    await Task.detached(priority: .utility) {
-                        MoodBlossomGeometry.prewarm()
-                    }.value
+                    try? await Task.sleep(for: .seconds(1))
+                    MoodBlossomGeometry.prewarm()
                 }
         }
     }

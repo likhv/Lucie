@@ -239,15 +239,14 @@ final class MoodBlossomGeometry {
 
     /// Loads the Metal library and shader and builds a material ahead of
     /// time (this also spins up RealityKit, ~0.7s on first touch), so the
-    /// first blossom on screen doesn't pay for it. Safe to call off the main
-    /// thread; call once at app launch.
-    nonisolated static func prewarm() {
-        guard let shader = glowShader else { return }
-        _ = try? CustomMaterial(surfaceShader: shader, lightingModel: .unlit)
+    /// first blossom on screen doesn't pay for it. Main thread only:
+    /// RealityKit isn't safe to set up from a background thread.
+    static func prewarm() {
+        _ = material(valence: 0.5)
     }
 
     /// Loaded once; creating materials afterwards is cheap.
-    nonisolated private static let glowShader: CustomMaterial.SurfaceShader? = {
+    private static let glowShader: CustomMaterial.SurfaceShader? = {
         guard let library = MTLCreateSystemDefaultDevice()?.makeDefaultLibrary() else { return nil }
         return CustomMaterial.SurfaceShader(named: "moodBlossomSurface", in: library)
     }()
