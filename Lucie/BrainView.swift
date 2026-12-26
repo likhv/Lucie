@@ -58,12 +58,12 @@ struct BrainView: View {
     }
 
     /// One tick as each card starts appearing, on the same schedule as
-    /// `CardRevealModifier` (0.05s, then every 0.07s).
+    /// `CardRevealModifier` (`CardReveal.firstDelay`, then every `stagger`).
     private func playRevealHaptics() async {
-        try? await Task.sleep(for: .milliseconds(50))
+        try? await Task.sleep(for: .seconds(CardReveal.firstDelay))
         for _ in 0..<Self.cardCount {
             revealTick += 1
-            try? await Task.sleep(for: .milliseconds(70))
+            try? await Task.sleep(for: .seconds(CardReveal.stagger))
         }
     }
 
@@ -83,6 +83,11 @@ struct BrainView: View {
 /// - `.body`: content (tasks, weekday, links)
 /// - `.subheadline`: card labels and event titles
 /// - `.footnote`: small metadata (event times, units)
+private extension Color {
+    /// A faint lift off a Brain card: inactive calendar events, chevron buttons.
+    static let brainRaisedSurface = Color.white.opacity(0.06)
+}
+
 /// Card heights, shared so cards line up: one standard height for both the
 /// small (half-width) and medium (full-width) cards, and a large one.
 private enum BrainCardHeight {
@@ -125,7 +130,15 @@ private struct CardReveal {
     var delay: Double = 0
 
     /// When the card's contents start appearing.
-    var contentDelay: Double { delay + 0.15 }
+    var contentDelay: Double { delay + 0.06 }
+
+    /// Entrance timing, kept brisk so the whole screen settles in ~0.7s.
+    /// When the first card starts.
+    static let firstDelay: Double = 0.03
+    /// Gap between consecutive cards (also the haptic ripple's interval).
+    static let stagger: Double = 0.035
+    /// Gap between consecutive rows inside a card (e.g. to-do items).
+    static let rowStagger: Double = 0.035
 }
 
 extension EnvironmentValues {
@@ -139,14 +152,14 @@ private struct CardRevealModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let reveal = CardReveal(isRevealed: isRevealed, delay: 0.05 + Double(order) * 0.07)
+        let reveal = CardReveal(isRevealed: isRevealed, delay: CardReveal.firstDelay + Double(order) * CardReveal.stagger)
         let isMoving = !isRevealed && !reduceMotion
         content
             .environment(\.cardReveal, reveal)
             .opacity(isRevealed ? 1 : 0)
-            .scaleEffect(isMoving ? 0.94 : 1)
-            .offset(y: isMoving ? 32 : 0)
-            .animation(.bouncy(duration: 0.6, extraBounce: 0.06).delay(reveal.delay), value: isRevealed)
+            .scaleEffect(isMoving ? 0.96 : 1)
+            .offset(y: isMoving ? 24 : 0)
+            .animation(.bouncy(duration: 0.42, extraBounce: 0.04).delay(reveal.delay), value: isRevealed)
     }
 }
 
@@ -163,11 +176,41 @@ private struct ContentRevealModifier: ViewModifier {
             .opacity(reveal.isRevealed ? 1 : 0)
             .offset(y: isMoving ? 10 : 0)
             .blur(radius: isMoving ? 4 : 0)
-            .animation(.smooth(duration: 0.5).delay(reveal.contentDelay + extraDelay), value: reveal.isRevealed)
+            .animation(.smooth(duration: 0.32).delay(reveal.contentDelay + extraDelay), value: reveal.isRevealed)
+    }
+}
+
+/// Hides a to-do row quickly, then brings it back after `order` steps:
+/// fades, lifts and un-blurs like the card entrance, so a newly selected
+/// list's tasks appear one by one.
+private struct TaskRowReveal: ViewModifier {
+    let isVisible: Bool
+    let order: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let hideDuration: Double = 0.12
+    static let stagger: Double = 0.05
+
+    func body(content: Content) -> some View {
+        let isMoving = !isVisible && !reduceMotion
+        content
+            .opacity(isVisible ? 1 : 0)
+            .offset(y: isMoving ? 8 : 0)
+            .blur(radius: isMoving ? 3 : 0)
+            .animation(
+                isVisible
+                    ? .smooth(duration: 0.3).delay(Double(order) * Self.stagger)
+                    : .easeOut(duration: Self.hideDuration),
+                value: isVisible
+            )
     }
 }
 
 private extension View {
+    func switchReveal(_ isVisible: Bool, order: Int) -> some View {
+        modifier(TaskRowReveal(isVisible: isVisible, order: order))
+    }
+
     func revealCard(_ isRevealed: Bool, order: Int) -> some View {
         modifier(CardRevealModifier(isRevealed: isRevealed, order: order))
     }
@@ -251,6 +294,28 @@ private struct CalendarBadge: View {
 // MARK: - Calendar
 
 private struct CalendarCard: View {
+    private struct Event: Identifiable {
+        let id = UUID()
+        let title: LocalizedStringKey
+        let time: String
+        var isCurrent = false
+    }
+
+    /// Today's events (mockup data).
+    private let events: [Event] = [
+        Event(title: "Content plan", time: "11:00–11:30", isCurrent: true),
+        Event(title: "Dinner", time: "13:00–14:00"),
+        Event(title: "Design review", time: "15:00–15:45"),
+        Event(title: "Yoga", time: "18:00–19:00"),
+        Event(title: "Call with Vanessa", time: "20:30–21:00"),
+    ]
+
+    /// The card's padding; the event list runs through the bottom padding
+    /// to the card's edge, where it fades out.
+    private static let padding: CGFloat = 16
+    /// Height of the bottom fade that hides cut-off events.
+    private static let fadeHeight: CGFloat = 44
+
     var body: some View {
         BrainCard {
             HStack(alignment: .top, spacing: 12) {
@@ -264,12 +329,34 @@ private struct CalendarCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(spacing: 5) {
-                    EventRow(title: "Content plan", time: "11:00–11:30", isCurrent: true)
-                        .revealContent(after: 0.1)
-                    EventRow(title: "Dinner", time: "13:00–14:00", isCurrent: false)
-                        .revealContent(after: 0.18)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
+                            EventRow(title: event.title, time: event.time, isCurrent: event.isCurrent)
+                                .revealContent(after: 0.1 + Double(index) * 0.06)
+                        }
+                    }
+                    // Starts where the card's padding would put it…
+                    .padding(.top, Self.padding)
+                    // …with room to scroll the last event fully clear of the fade.
+                    .padding(.bottom, Self.fadeHeight)
                 }
+                // Fill the card from its top edge to its bottom edge (through
+                // the padding), so scrolled events slide under the card's edges
+                // instead of being cut at the padding line…
+                .frame(height: BrainCardHeight.standard)
+                // …and fade out whatever is cut off at either edge. Masked at
+                // full height, before the negative padding shrinks the bounds.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.padding)
+                        Rectangle()
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.fadeHeight)
+                    }
+                }
+                .padding(.vertical, -Self.padding)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -301,7 +388,7 @@ private struct EventRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             // Current event: deep navy; others: a faint lift off the card.
-            isCurrent ? Color(red: 0.13, green: 0.22, blue: 0.36) : Color.white.opacity(0.06),
+            isCurrent ? Color(red: 0.13, green: 0.22, blue: 0.36) : .brainRaisedSurface,
             in: .rect(cornerRadius: 8, style: .continuous)
         )
         .accessibilityElement(children: .combine)
@@ -328,7 +415,7 @@ private struct ProteinCard: View {
 
     /// Ring fill and the counted-up number, driven together.
     private var fillAnimation: Animation {
-        .smooth(duration: 1.1).delay(reveal.contentDelay)
+        .smooth(duration: 0.7).delay(reveal.contentDelay)
     }
 
     var body: some View {
@@ -375,7 +462,7 @@ private struct MoodCard: View {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
                 MoodBlossom(valence: Self.valence)
-                    .frame(width: 150, height: 150)
+                    .frame(width: 128, height: 128)
                     .modifier(BreathingPulse(color: MoodBlossom.color(for: Self.valence)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement()
@@ -455,12 +542,42 @@ private struct InsightCard: View {
 
 // MARK: - To-do
 
+/// A named to-do list shown on the Brain screen's to-do card.
+private struct TodoList: Identifiable {
+    let id = UUID()
+    var title: LocalizedStringKey
+    var items: [TodoItem]
+}
+
 private struct TodoCard: View {
-    @State private var items: [TodoItem] = [
-        TodoItem(title: "Website Wireframes", isDone: true),
-        TodoItem(title: "User Interface Kit"),
-        TodoItem(title: "Style Guide Creation"),
+    /// Mockup lists; the chevrons switch between them (wrapping around).
+    @State private var lists: [TodoList] = [
+        TodoList(title: "To-do today", items: [
+            TodoItem(title: "Website Wireframes", isDone: true),
+            TodoItem(title: "User Interface Kit"),
+            TodoItem(title: "Style Guide Creation"),
+        ]),
+        TodoList(title: "Groceries", items: [
+            TodoItem(title: "Oat milk", isDone: true),
+            TodoItem(title: "Avocados"),
+            TodoItem(title: "Sourdough bread"),
+            TodoItem(title: "Blueberries"),
+        ]),
+        TodoList(title: "This week", items: [
+            TodoItem(title: "Book a dentist appointment"),
+            TodoItem(title: "Renew passport", isDone: true),
+            TodoItem(title: "Call Mom on Sunday"),
+        ]),
+        TodoList(title: "Surf trip", items: [
+            TodoItem(title: "Wax the board"),
+            TodoItem(title: "Check the swell forecast"),
+            TodoItem(title: "Pack the wetsuit"),
+        ]),
     ]
+    @State private var selection = 0
+    /// Hidden briefly while switching lists, then the new rows appear one by one.
+    @State private var rowsVisible = true
+    @State private var switchTask: Task<Void, Never>?
     @State private var newTask = ""
     @State private var toggleCount = 0
     @State private var addedCount = 0
@@ -472,36 +589,85 @@ private struct TodoCard: View {
     var body: some View {
         BrainCard(minHeight: BrainCardHeight.large) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("To-do today")
-                    .font(.title)
+                header
                     .padding(.bottom, 10)
                     .revealContent()
 
-                ForEach(Array($items.enumerated()), id: \.element.id) { index, $item in
-                    Button {
-                        withAnimation(.snappy) { item.isDone.toggle() }
-                        toggleCount += 1
-                    } label: {
-                        HStack(spacing: Self.rowSpacing) {
-                            checkbox(isDone: item.isDone)
-                            Text(item.title)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 10)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(item.isDone ? .isSelected : [])
-                    // Rows follow the title one by one.
-                    .revealContent(after: 0.08 + Double(index) * 0.07)
-                }
-
-                addTaskRow
-                    .revealContent(after: 0.08 + Double(items.count) * 0.07)
+                taskRows(for: $lists[selection])
             }
         }
         .sensoryFeedback(.selection, trigger: toggleCount)
+        .sensoryFeedback(.selection, trigger: selection)
         .sensoryFeedback(.success, trigger: addedCount)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            // Blurs from the old title into the new one.
+            ZStack(alignment: .leading) {
+                Text(lists[selection].title)
+                    .font(.title)
+                    .id(selection)
+                    .transition(.blurReplace)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            WidgetCircleButton(.chevronLeft, title: "Previous List", fill: .brainRaisedSurface) {
+                switchList(by: -1)
+            }
+            WidgetCircleButton(.chevronRight, title: "Next List", fill: .brainRaisedSurface) {
+                switchList(by: 1)
+            }
+        }
+    }
+
+    private func taskRows(for list: Binding<TodoList>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(list.items.enumerated()), id: \.element.id) { index, $item in
+                Button {
+                    withAnimation(.snappy) { item.isDone.toggle() }
+                    toggleCount += 1
+                } label: {
+                    HStack(spacing: Self.rowSpacing) {
+                        checkbox(isDone: item.isDone)
+                        Text(item.title)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(item.isDone ? .isSelected : [])
+                // Rows follow the title one by one.
+                .revealContent(after: 0.04 + Double(index) * CardReveal.rowStagger)
+                .switchReveal(rowsVisible, order: index)
+            }
+
+            addTaskRow
+                .revealContent(after: 0.04 + Double(list.wrappedValue.items.count) * CardReveal.rowStagger)
+                .switchReveal(rowsVisible, order: list.wrappedValue.items.count)
+        }
+    }
+
+    /// Moves to the previous (-1) or next (+1) list, wrapping around:
+    /// the current rows fade out quickly, the title blurs into the new one,
+    /// then the new rows appear one by one.
+    private func switchList(by step: Int) {
+        newTask = ""
+        switchTask?.cancel()
+        switchTask = Task {
+            rowsVisible = false
+            try? await Task.sleep(for: .seconds(TaskRowReveal.hideDuration))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.3)) {
+                selection = (selection + step + lists.count) % lists.count
+            }
+            // Let the new list's rows render hidden for a frame, so flipping
+            // to visible actually plays their staggered entrance.
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+            rowsVisible = true
+        }
     }
 
     private var addTaskRow: some View {
@@ -537,7 +703,7 @@ private struct TodoCard: View {
     private func addTask() {
         let trimmed = newTask.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        withAnimation(.snappy) { items.append(TodoItem(title: trimmed)) }
+        withAnimation(.snappy) { lists[selection].items.append(TodoItem(title: trimmed)) }
         newTask = ""
         addedCount += 1
     }
@@ -610,7 +776,7 @@ private struct SpendingCard: View {
                 .frame(width: 4)
                 .frame(maxWidth: .infinity)
                 .animation(
-                    .bouncy(duration: 0.6, extraBounce: 0.1).delay(reveal.contentDelay + Double(day.id) * 0.015),
+                    .bouncy(duration: 0.45, extraBounce: 0.1).delay(reveal.contentDelay + Double(day.id) * 0.008),
                     value: growth
                 )
             }

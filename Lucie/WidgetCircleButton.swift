@@ -4,11 +4,15 @@ import SwiftUI
 struct WidgetCircleButton: View {
     let icon: Lucide
     let title: LocalizedStringKey
+    /// Circle fill. Defaults to the semi-transparent black used on the
+    /// composer's glass; pass another fill for other surfaces.
+    var fill: Color
     var action: () -> Void
 
-    init(_ icon: Lucide, title: LocalizedStringKey, action: @escaping () -> Void) {
+    init(_ icon: Lucide, title: LocalizedStringKey, fill: Color = .black.opacity(0.8), action: @escaping () -> Void) {
         self.icon = icon
         self.title = title
+        self.fill = fill
         self.action = action
     }
 
@@ -18,7 +22,7 @@ struct WidgetCircleButton: View {
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
-                .background(.black.opacity(0.8), in: .circle)
+                .background(fill, in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)

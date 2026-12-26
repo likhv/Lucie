@@ -35,6 +35,7 @@ enum Lucide: String {
     case share
     case plus
     case audioLines = "audio-lines"
+    case chevronLeft = "chevron-left"
     case chevronRight = "chevron-right"
     case arrowUp = "arrow-up"
     case layoutGrid = "layout-grid"
