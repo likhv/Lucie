@@ -712,29 +712,38 @@ private struct TodoCard: View {
 // MARK: - Spending
 
 private struct SpendingCard: View {
-    /// One entry per day: last month's running total (dim bar) and this
-    /// month's (bright bar, only for days so far), both as a fraction of the max.
+    /// One bar per day of the current month.
     private struct Day: Identifiable {
         let id: Int
-        let lastMonth: Double
-        let thisMonth: Double?
+        let date: Date
+        /// Total spent this month by the end of that day.
+        let amount: Int
     }
 
-    private static let today = 26
-    private static let days: [Day] = (0..<37).map { index in
-        let lastMonth: Double = switch index {
-        case ..<14: 0.12
-        case ..<24: 0.28
-        default: min(0.28 + Double(index - 23) * 0.075, 1)
+    /// The current month's days with mockup amounts up to today.
+    private static let days: [Day] = {
+        let calendar = Calendar.current
+        let now = Date.now
+        let monthStart = calendar.dateInterval(of: .month, for: now)?.start ?? now
+        // Only the days so far; the month's remaining days aren't shown.
+        let today = calendar.component(.day, from: now)
+        // Fixed pattern of daily spending, including a few empty days.
+        let pattern = [42, 18, 0, 65, 120, 37, 0, 88, 24, 56, 210, 0, 45, 73,
+                       31, 150, 0, 62, 95, 543, 28, 47, 0, 134, 81, 59, 39, 104, 22, 70, 48]
+        var runningTotal = 0
+        return (0..<today).map { index in
+            let date = calendar.date(byAdding: .day, value: index, to: monthStart) ?? now
+            runningTotal += pattern[index % pattern.count]
+            return Day(id: index, date: date, amount: runningTotal)
         }
-        let thisMonth: Double? = switch index {
-        case ..<19: nil
-        case ..<today: 0.25 + Double(index - 19) * 0.04
-        case ..<36: min(0.5 + Double(index - today) * 0.04, 0.9)
-        default: 0.85
-        }
-        return Day(id: index, lastMonth: lastMonth, thisMonth: thisMonth)
-    }
+    }()
+    /// Spent so far this month: today's running total.
+    private static let monthTotal = days.last?.amount ?? 0
+    private static let maxAmount = max(days.map(\.amount).max() ?? 1, 1)
+
+    /// The day picked by touching and sliding across the card, if any.
+    @State private var selectedDay: Int?
+    @State private var chartWidth: CGFloat = 0
 
     var body: some View {
         BrainCard {
@@ -743,16 +752,87 @@ private struct SpendingCard: View {
             ZStack(alignment: .topLeading) {
                 chart
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Spent this month")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .revealContent()
-                    Text(2543, format: .currency(code: "USD").precision(.fractionLength(0)))
-                        .font(.title)
-                        .revealContent(after: 0.06)
+                header
+            }
+            .contentShape(.rect)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
+            .gesture(scrub)
+            .sensoryFeedback(.selection, trigger: selectedDay) { _, new in new != nil }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(headerTitle)
+            .accessibilityValue(amountText)
+            .accessibilityAdjustableAction(adjustSelection)
+        }
+    }
+
+    /// A plain "$" before the number. The currency formatter writes "US$" in
+    /// regions with their own dollar, which the mockup doesn't want.
+    private var amountText: Text {
+        Text("$\(headerAmount, format: .number)")
+    }
+
+    private var headerTitle: Text {
+        if let selectedDay {
+            Text(Self.days[selectedDay].date, format: .dateTime.month(.wide).day())
+        } else {
+            Text("Spent this month")
+        }
+    }
+
+    private var headerAmount: Int {
+        selectedDay.map { Self.days[$0].amount } ?? Self.monthTotal
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headerTitle
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .contentTransition(.opacity)
+                .revealContent()
+            amountText
+                .font(.title)
+                // Swap instantly while scrubbing; rolling digits are too busy here.
+                .contentTransition(.identity)
+                .revealContent(after: 0.06)
+        }
+    }
+
+    /// Touch and slide to pick a day; lifting the finger returns to the total.
+    /// A short hold first keeps quick vertical swipes scrolling the screen.
+    private var scrub: some Gesture {
+        LongPressGesture(minimumDuration: 0.12, maximumDistance: 12)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                switch value {
+                case .first(true):
+                    // Held down but not moved yet: nothing to locate.
+                    break
+                case .second(true, let drag):
+                    if let drag { select(at: drag.location.x) }
+                default:
+                    break
                 }
             }
+            .onEnded { _ in
+                withAnimation(.snappy(duration: 0.25)) { selectedDay = nil }
+            }
+    }
+
+    private func select(at x: CGFloat) {
+        guard chartWidth > 0 else { return }
+        let index = Int(x / chartWidth * CGFloat(Self.days.count))
+        let clamped = min(max(index, 0), Self.days.count - 1)
+        guard clamped != selectedDay else { return }
+        withAnimation(.snappy(duration: 0.2)) { selectedDay = clamped }
+    }
+
+    /// VoiceOver: swipe up/down to step through the days.
+    private func adjustSelection(_ direction: AccessibilityAdjustmentDirection) {
+        switch direction {
+        case .increment: selectedDay = min((selectedDay ?? -1) + 1, Self.days.count - 1)
+        case .decrement: selectedDay = selectedDay.map { $0 > 0 ? $0 - 1 : 0 }
+        @unknown default: break
         }
     }
 
@@ -763,29 +843,34 @@ private struct SpendingCard: View {
         let growth: Double = reveal.isRevealed ? 1 : 0
         return HStack(alignment: .bottom, spacing: 0) {
             ForEach(Self.days) { day in
-                ZStack(alignment: .bottom) {
-                    Capsule()
-                        .fill(Color(.userBubble).opacity(0.25))
-                        .frame(height: max(day.lastMonth, day.thisMonth ?? 0) * Self.chartHeight * growth)
-                    if let thisMonth = day.thisMonth {
+                let isSelected = selectedDay == day.id
+                let fraction = Double(day.amount) / Double(Self.maxAmount)
+                // A zero total (nothing spent yet) still gets a short stub.
+                let height = max(fraction * Self.chartHeight, Self.minBarHeight)
+                Capsule()
+                    .fill(Color(.userBubble).opacity(selectedDay == nil || isSelected ? 1 : 0.25))
+                    .frame(width: Self.barWidth, height: height * growth)
+                    // The selected day gets a faint track behind it, spanning
+                    // the card's full content height.
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .background(alignment: .bottom) {
                         Capsule()
-                            .fill(Color(.userBubble))
-                            .frame(height: thisMonth * Self.chartHeight * growth)
+                            .fill(Color.brainRaisedSurface)
+                            .frame(width: Self.barWidth)
+                            .opacity(isSelected ? 1 : 0)
                     }
-                }
-                .frame(width: 4)
-                .frame(maxWidth: .infinity)
-                .animation(
-                    .bouncy(duration: 0.45, extraBounce: 0.1).delay(reveal.contentDelay + Double(day.id) * 0.008),
-                    value: growth
-                )
+                    .frame(maxWidth: .infinity)
+                    .animation(
+                        .bouncy(duration: 0.45, extraBounce: 0.1).delay(reveal.contentDelay + Double(day.id) * 0.008),
+                        value: growth
+                    )
             }
         }
-        .frame(height: Self.chartHeight, alignment: .bottom)
-        .accessibilityHidden(true)
     }
 
-    private static var chartHeight: CGFloat { 124 }
+    private static let chartHeight: CGFloat = 124
+    private static let minBarHeight: CGFloat = 12
+    private static let barWidth: CGFloat = 6
 }
 
 // MARK: - Flow Layout
