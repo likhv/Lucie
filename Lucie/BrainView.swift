@@ -6,20 +6,29 @@ import SwiftUI
 /// stack, so it has no stack of its own.
 struct BrainView: View {
     @Environment(\.dismiss) private var dismiss
+    /// Flipped on appear to play the cards' staggered entrance.
+    @State private var isRevealed = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: Self.cardSpacing) {
                 SummaryCard()
+                    .revealCard(isRevealed, order: 0)
                 CalendarCard()
+                    .revealCard(isRevealed, order: 1)
                 HStack(spacing: Self.cardSpacing) {
                     ProteinCard()
+                        .revealCard(isRevealed, order: 2)
                     MoodCard()
+                        .revealCard(isRevealed, order: 3)
                 }
                 .frame(height: 200)
                 InsightCard(onBack: { dismiss() })
+                    .revealCard(isRevealed, order: 4)
                 TodoCard()
+                    .revealCard(isRevealed, order: 5)
                 SpendingCard()
+                    .revealCard(isRevealed, order: 6)
             }
             .padding(.horizontal, 12)
             // Breathing room under the toolbar buttons, as in the mockup.
@@ -37,6 +46,8 @@ struct BrainView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        // `.task` runs after the hidden state has rendered, so the entrance animates.
+        .task { isRevealed = true }
     }
 
     /// Gap between cards, both vertically and side by side.
@@ -51,7 +62,7 @@ struct BrainView: View {
 /// - `.title`: headlines and key values (summary, date, quote, amount, protein)
 /// - `.body`: content (tasks, weekday, links)
 /// - `.subheadline`: card labels and event titles
-/// - `.caption`: small metadata (event times, units)
+/// - `.footnote`: small metadata (event times, units)
 private struct BrainCard<Content: View>: View {
     /// Minimum outer height of the card, padding included.
     var minHeight: CGFloat = Self.standardHeight
@@ -77,6 +88,68 @@ private struct BrainCard<Content: View>: View {
     }
 }
 
+// MARK: - Entrance Animation
+
+/// A card's entrance state, handed down to its contents so they can animate
+/// in right after the card itself.
+private struct CardReveal {
+    var isRevealed = true
+    /// When the card starts appearing, in seconds after the screen appears.
+    var delay: Double = 0
+
+    /// When the card's contents start appearing.
+    var contentDelay: Double { delay + 0.15 }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var cardReveal = CardReveal()
+}
+
+/// Slides a card up and fades it in, `order` steps after the first card.
+private struct CardRevealModifier: ViewModifier {
+    let isRevealed: Bool
+    let order: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let reveal = CardReveal(isRevealed: isRevealed, delay: 0.05 + Double(order) * 0.07)
+        let isMoving = !isRevealed && !reduceMotion
+        content
+            .environment(\.cardReveal, reveal)
+            .opacity(isRevealed ? 1 : 0)
+            .scaleEffect(isMoving ? 0.94 : 1)
+            .offset(y: isMoving ? 32 : 0)
+            .animation(.bouncy(duration: 0.6, extraBounce: 0.06).delay(reveal.delay), value: isRevealed)
+    }
+}
+
+/// Fades, lifts and un-blurs a piece of card content once its card appears,
+/// `extraDelay` seconds after the card's contents start.
+private struct ContentRevealModifier: ViewModifier {
+    let extraDelay: Double
+    @Environment(\.cardReveal) private var reveal
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let isMoving = !reveal.isRevealed && !reduceMotion
+        content
+            .opacity(reveal.isRevealed ? 1 : 0)
+            .offset(y: isMoving ? 10 : 0)
+            .blur(radius: isMoving ? 4 : 0)
+            .animation(.smooth(duration: 0.5).delay(reveal.contentDelay + extraDelay), value: reveal.isRevealed)
+    }
+}
+
+private extension View {
+    func revealCard(_ isRevealed: Bool, order: Int) -> some View {
+        modifier(CardRevealModifier(isRevealed: isRevealed, order: order))
+    }
+
+    func revealContent(after extraDelay: Double = 0) -> some View {
+        modifier(ContentRevealModifier(extraDelay: extraDelay))
+    }
+}
+
 // MARK: - Summary
 
 /// "You have [calendar] 3 meetings today and a message from Vanessa [avatar]",
@@ -96,24 +169,31 @@ private struct SummaryCard: View {
     var body: some View {
         BrainCard {
             FlowLayout(spacing: 7, lineSpacing: 0) {
-                ForEach(Array(Self.tokens.enumerated()), id: \.offset) { _, token in
-                    switch token {
-                    case .word(let word):
-                        Text(word)
-                    case .calendar:
-                        CalendarBadge(date: .now)
-                    case .avatar:
-                        Image(.vanessa)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 34, height: 34)
-                            .clipShape(.circle)
-                    }
+                // Word by word.
+                ForEach(Array(Self.tokens.enumerated()), id: \.offset) { index, token in
+                    tokenView(token)
+                        .revealContent(after: Double(index) * 0.03)
                 }
             }
             .font(.title)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("You have 3 meetings today and a message from Vanessa")
+        }
+    }
+
+    @ViewBuilder
+    private func tokenView(_ token: Token) -> some View {
+        switch token {
+        case .word(let word):
+            Text(word)
+        case .calendar:
+            CalendarBadge(date: .now)
+        case .avatar:
+            Image(.vanessa)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 34, height: 34)
+                .clipShape(.circle)
         }
     }
 }
@@ -150,14 +230,18 @@ private struct CalendarCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Date.now, format: .dateTime.month(.abbreviated).day())
                         .font(.title)
+                        .revealContent()
                     Text(Date.now, format: .dateTime.weekday(.wide))
                         .foregroundStyle(.secondary)
+                        .revealContent(after: 0.06)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(spacing: 5) {
                     EventRow(title: "Content plan", time: "11:00–11:30", isCurrent: true)
+                        .revealContent(after: 0.1)
                     EventRow(title: "Dinner", time: "13:00–14:00", isCurrent: false)
+                        .revealContent(after: 0.18)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -179,7 +263,7 @@ private struct EventRow: View {
                 Text(title)
                     .font(.subheadline)
                 Text(time)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -203,22 +287,35 @@ private struct ProteinCard: View {
     private let eaten = 64
     private let goal = 120
 
+    @Environment(\.cardReveal) private var reveal
+
+    /// Ring fill and the counted-up number, driven together.
+    private var fillAnimation: Animation {
+        .smooth(duration: 1.1).delay(reveal.contentDelay)
+    }
+
     var body: some View {
+        // Starts empty at 0 and fills/counts up to the real value as the card appears.
+        let shown = reveal.isRevealed ? eaten : 0
         BrainCard {
             ZStack {
                 Circle()
                     .stroke(Color(.userBubble).opacity(0.2), lineWidth: 3)
                 Circle()
-                    .trim(from: 0, to: Double(eaten) / Double(goal))
+                    .trim(from: 0, to: Double(shown) / Double(goal))
                     .stroke(Color(.userBubble), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(fillAnimation, value: shown)
                 VStack(spacing: 0) {
-                    Text("\(eaten)/\(goal)")
+                    Text("\(shown)/\(goal)")
                         .font(.title.weight(.medium).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(shown)))
+                        .animation(fillAnimation, value: shown)
                     Text("Protein, g")
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .revealContent()
             }
             .frame(width: 148, height: 148)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -229,17 +326,27 @@ private struct ProteinCard: View {
 }
 
 private struct MoodCard: View {
+    @Environment(\.cardReveal) private var reveal
+
     var body: some View {
         BrainCard {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
                 MoodBlossom(valence: 0.6)
                     .frame(width: 120, height: 120)
+                    // Springs up from small as the card appears.
+                    .scaleEffect(reveal.isRevealed ? 1 : 0.4)
+                    .opacity(reveal.isRevealed ? 1 : 0)
+                    .animation(
+                        .bouncy(duration: 0.7, extraBounce: 0.2).delay(reveal.contentDelay + 0.05),
+                        value: reveal.isRevealed
+                    )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel("Slightly Pleasant")
                 Text("Mood")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .revealContent()
             }
         }
     }
@@ -257,10 +364,13 @@ private struct InsightCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)
+                    .revealContent()
                 Text("“I want to work less and surf more…”")
                     .font(.title)
+                    .revealContent(after: 0.08)
                 Spacer(minLength: 16)
                 backButton
+                    .revealContent(after: 0.16)
             }
         }
     }
@@ -294,8 +404,9 @@ private struct TodoCard: View {
                 Text("To-do today")
                     .font(.title)
                     .padding(.bottom, 10)
+                    .revealContent()
 
-                ForEach($items) { $item in
+                ForEach(Array($items.enumerated()), id: \.element.id) { index, $item in
                     Button {
                         withAnimation(.snappy) { item.isDone.toggle() }
                         toggleCount += 1
@@ -310,9 +421,12 @@ private struct TodoCard: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(item.isDone ? .isSelected : [])
+                    // Rows follow the title one by one.
+                    .revealContent(after: 0.08 + Double(index) * 0.07)
                 }
 
                 addTaskRow
+                    .revealContent(after: 0.08 + Double(items.count) * 0.07)
             }
         }
         .sensoryFeedback(.selection, trigger: toggleCount)
@@ -391,28 +505,38 @@ private struct SpendingCard: View {
                     Text("Spent this month")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .revealContent()
                     Text(2543, format: .currency(code: "USD").precision(.fractionLength(0)))
                         .font(.title)
+                        .revealContent(after: 0.06)
                 }
             }
         }
     }
 
+    @Environment(\.cardReveal) private var reveal
+
     private var chart: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        // Bars start flat and grow up one after another, left to right.
+        let growth: Double = reveal.isRevealed ? 1 : 0
+        return HStack(alignment: .bottom, spacing: 0) {
             ForEach(Self.days) { day in
                 ZStack(alignment: .bottom) {
                     Capsule()
                         .fill(Color(.userBubble).opacity(0.25))
-                        .frame(height: max(day.lastMonth, day.thisMonth ?? 0) * Self.chartHeight)
+                        .frame(height: max(day.lastMonth, day.thisMonth ?? 0) * Self.chartHeight * growth)
                     if let thisMonth = day.thisMonth {
                         Capsule()
                             .fill(Color(.userBubble))
-                            .frame(height: thisMonth * Self.chartHeight)
+                            .frame(height: thisMonth * Self.chartHeight * growth)
                     }
                 }
                 .frame(width: 4)
                 .frame(maxWidth: .infinity)
+                .animation(
+                    .bouncy(duration: 0.6, extraBounce: 0.1).delay(reveal.contentDelay + Double(day.id) * 0.015),
+                    value: growth
+                )
             }
         }
         .frame(height: Self.chartHeight, alignment: .bottom)
