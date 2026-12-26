@@ -100,6 +100,8 @@ struct ContentView: View {
     @Namespace private var switcherNamespace
     /// Measured height of the composer (plus its bottom gap), mirrored into the bottom bar.
     @State private var composerHeight: CGFloat = 60
+    /// Shows the Brain overview, opened from the toolbar's brain button.
+    @State private var isBrainPresented = false
 
     var body: some View {
         NavigationStack {
@@ -149,6 +151,10 @@ struct ContentView: View {
                     withAnimation(.smooth(duration: 0.45)) { composerHeight = height }
                 }
             }
+            // Pushed onto this stack, so it slides in with a back button.
+            .navigationDestination(isPresented: $isBrainPresented) {
+                BrainView()
+            }
         }
     }
 
@@ -157,7 +163,7 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button {} label: {
+            Button { isBrainPresented = true } label: {
                 Label { Text("Memory") } icon: { LucideImage(.brain) }
             }
             .hapticTap()

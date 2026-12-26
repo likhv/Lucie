@@ -123,7 +123,8 @@ private struct MoodSlider: View {
 
 /// A glowing shape that's spiky and cool-toned when unpleasant, a plain circle
 /// at neutral, and a soft warm flower when pleasant. Slowly rotates.
-private struct MoodBlossom: View {
+/// Also shown on the Brain screen's mood card.
+struct MoodBlossom: View {
     let valence: Double
 
     var body: some View {
