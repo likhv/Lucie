@@ -343,26 +343,16 @@ private struct MoodCard: View {
     /// Today's mood (mockup): pleasant.
     private static let valence = 0.8
 
-    /// The 3D view is created only after the screen's push transition, so
-    /// setting up its renderer doesn't stall the slide-in and card entrance.
-    @State private var showsBlossom = false
-
     var body: some View {
         BrainCard {
             // The blossom is centered in the whole card, not in the space below the label.
             ZStack(alignment: .topLeading) {
-                ZStack {
-                    if showsBlossom {
-                        MoodBlossom3DView(valence: Self.valence)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: 150, height: 150)
-                .animation(.easeOut(duration: 0.4), value: showsBlossom)
-                .modifier(BreathingPulse(color: MoodBlossom.color(for: Self.valence)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityElement()
-                .accessibilityLabel(Mood(valence: Self.valence).title)
+                MoodBlossom(valence: Self.valence)
+                    .frame(width: 150, height: 150)
+                    .modifier(BreathingPulse(color: MoodBlossom.color(for: Self.valence)))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement()
+                    .accessibilityLabel(Mood(valence: Self.valence).title)
                 Text("Mood")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -371,11 +361,6 @@ private struct MoodCard: View {
         }
         // Keep the pulsing glow inside the card.
         .clipShape(.rect(cornerRadius: 24, style: .continuous))
-        .task {
-            // Wait out the navigation push (~0.35s) before building the 3D scene.
-            try? await Task.sleep(for: .milliseconds(400))
-            showsBlossom = true
-        }
     }
 }
 

@@ -44,7 +44,7 @@ struct MoodCheckInWidget: View {
             action: WidgetAction("Check-in") { onCheckIn(mood) },
             onClose: onClose
         ) {
-            MoodBlossom3DView(valence: valence)
+            MoodBlossom(valence: valence)
                 .frame(width: 170, height: 170)
                 .accessibilityHidden(true)
                 .padding(.top, 24)
@@ -116,109 +116,6 @@ private struct MoodSlider: View {
             @unknown default: break
             }
         }
-    }
-}
-
-// MARK: - Blossom
-
-/// A glowing shape that's spiky and cool-toned when unpleasant, a plain circle
-/// at neutral, and a soft warm flower when pleasant. Slowly rotates.
-/// Also shown on the Brain screen's mood card.
-struct MoodBlossom: View {
-    let valence: Double
-    /// Strength of the soft glow behind the shape.
-    var glowOpacity: Double = 0.6
-
-    var body: some View {
-        let color = Self.color(for: valence)
-        TimelineView(.animation) { context in
-            let angle = Angle.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) * 6)
-            ZStack {
-                // Soft glow behind the shape.
-                BlossomShape(valence: valence)
-                    .fill(color.opacity(glowOpacity))
-                    .blur(radius: 24)
-                BlossomShape(valence: valence)
-                    .fill(
-                        RadialGradient(
-                            colors: [color.mix(with: .white, by: 0.3), color],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: 85
-                        )
-                    )
-            }
-            .rotationEffect(angle)
-        }
-    }
-
-    /// Pastels keyed to the app's light-blue accent (`userBubble`, #A9D3FF),
-    /// which is the neutral middle: lavender → periwinkle → accent blue →
-    /// aqua → butter → peach. All share the accent's lightness, so the scale
-    /// sits with the Check-in button instead of fighting it.
-    static func color(for valence: Double) -> Color {
-        let stops: [Color] = [
-            Color(red: 0.75, green: 0.64, blue: 1.00), // #BFA3FF lavender
-            Color(red: 0.69, green: 0.71, blue: 1.00), // #B0B5FF periwinkle
-            Color(red: 0.67, green: 0.77, blue: 1.00), // #ABC4FF
-            Color(.userBubble),                         // #A9D3FF accent (neutral)
-            Color(red: 0.64, green: 0.89, blue: 0.94), // #A3E3F0 aqua
-            Color(red: 1.00, green: 0.89, blue: 0.64), // #FFE3A3 butter
-            Color(red: 1.00, green: 0.76, blue: 0.64), // #FFC2A3 peach
-        ]
-        let position = min(max(valence, 0), 1) * Double(stops.count - 1)
-        let lower = min(Int(position), stops.count - 2)
-        return stops[lower].mix(with: stops[lower + 1], by: position - Double(lower))
-    }
-}
-
-/// A closed polar curve r(θ) = R · (1 + a · wave(nθ)). Away from neutral the
-/// amplitude grows: sharp star points on the unpleasant side, fewer round petals
-/// on the pleasant side. At neutral the amplitude is zero, so the switch in
-/// petal count never shows.
-private struct BlossomShape: Shape {
-    var valence: Double
-
-    var animatableData: Double {
-        get { valence }
-        set { valence = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let distance = abs(valence - 0.5) * 2 // 0 at neutral, 1 at either end
-        let isPleasant = valence >= 0.5
-        let petals = isPleasant ? 6.0 : 10.0
-        let amplitude = distance * (isPleasant ? 0.16 : 0.22)
-        let radius = min(rect.width, rect.height) / 2 / (1 + amplitude)
-
-        var path = Path()
-        let steps = 360
-        for step in 0...steps {
-            let theta = Double(step) / Double(steps) * 2 * .pi
-            let r: Double
-            if isPleasant {
-                // Smooth cosine petals.
-                r = radius * (1 + amplitude * cos(petals * theta))
-            } else {
-                // A star with straight sides: each sample lies on the line between
-                // an outer tip and the neighboring inner notch. Blended with the
-                // circle by `distance`, so it eases out of the neutral circle.
-                let segment = .pi / petals
-                let index = (theta / segment).rounded(.down)
-                let a0 = index * segment, a1 = a0 + segment
-                let isTipFirst = Int(index) % 2 == 0
-                let outer = radius * (1 + amplitude), inner = radius * (1 - amplitude)
-                let r0 = isTipFirst ? outer : inner, r1 = isTipFirst ? inner : outer
-                // Polar form of the line through (a0, r0) and (a1, r1).
-                let line = r0 * r1 * sin(segment) / (r0 * sin(theta - a0) + r1 * sin(a1 - theta))
-                r = radius * (1 - distance) + line * distance
-            }
-            let point = CGPoint(x: center.x + r * cos(theta), y: center.y + r * sin(theta))
-            step == 0 ? path.move(to: point) : path.addLine(to: point)
-        }
-        path.closeSubpath()
-        return path
     }
 }
 
